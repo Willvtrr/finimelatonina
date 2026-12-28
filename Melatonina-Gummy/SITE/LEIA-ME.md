@@ -31,7 +31,7 @@ Abra [a prévia local](http://127.0.0.1:4173/). O servidor atende somente no com
 
 1. Escolha um kit, ajuste a quantidade de kits se desejar e preencha Dados e Entrega com informações fictícias.
 2. Na etapa Pagamento, confira o total com frete e escolha a forma de pagamento: **Pix** ou **Cartão de crédito**. O cabeçalho mostra o selo “Pagamento via Mercado Pago” e, ao marcar Cartão de crédito, aparecem as bandeiras Visa, Mastercard, American Express, Elo e Hipercard.
-3. No **Pix**, toque em **Pagar com Pix**. A tela de pagamento mostra o total, o QR Code e o código Pix Copia e Cola. Sem um gateway conectado, o QR e o código são ilustrativos e não geram cobrança real.
+3. No **Pix**, toque em **Pagar com Pix**. A tela de pagamento mostra o total, o QR Code e o código Pix Copia e Cola retornados pela API Paradise. A cobrança real exige configurar `PARADISE_API_KEY` no ambiente do servidor.
 4. No **Cartão de crédito**, preencha Número do cartão, Nome impresso no cartão, Validade (MM/AA) e CVV. O site valida os campos (Luhn, validade e CVV) e envia um `POST /api/cartao` para o servidor.
 5. O servidor grava a tentativa e responde `{ "ok": true, "id": "..." }`. Só depois disso o checkout mostra **“Não foi possível autorizar agora”** e o botão **Pagar com Pix**, que leva para a tela de pagamento via Pix. Nenhuma cobrança no cartão é feita.
 
@@ -53,16 +53,24 @@ O formulário fica na memória da página e é limpo ao fechar o checkout. O nav
 
 ### Integração Pix da Paradise
 
-O checkout mantém o fluxo de cartão intacto e envia o Pix pelo endpoint server-side `POST /api/transaction`. Configure estas variáveis de ambiente na Vercel:
+O checkout envia Pix pelo endpoint server-side `POST /api/transaction`. A lógica compartilhada fica em `lib/paradise-transaction.js` e é usada pelo endpoint da Vercel (`api/transaction.js`), pela Cloudflare Pages Function (`functions/api/transaction.js`) e pela prévia local.
 
 | Variável | Uso |
 | --- | --- |
-| `PARADISE_API_KEY` | Obrigatória. Chave secreta enviada no cabeçalho `X-API-Key`. |
-| `PARADISE_PRODUCT_HASH` | Opcional. O código fixo já configurado é `prod_ee431a1401c35dcf`. |
+| `PARADISE_API_KEY` | Obrigatória. Secret enviado no cabeçalho `X-API-Key`. |
+| `PARADISE_PRODUCT_HASH` | Opcional. O padrão é `prod_ee431a1401c35dcf`. |
 | `PARADISE_API_URL` | Opcional. Endpoint alternativo da API. |
 | `PARADISE_POSTBACK_URL` | Opcional. URL pública do webhook. |
 
-A Vercel não expõe a API Key ao navegador. O valor da cobrança é recalculado no servidor e os parâmetros UTM são enviados no campo `tracking`.
+A cobrança é calculada no servidor e a API Key não é exposta ao navegador. Os parâmetros UTM são enviados no campo `tracking`.
+
+#### Cloudflare Pages conectado ao GitHub
+
+Na criação do Pages project, conecte o repositório `horadodesenho45-svg/finimelatonina` e configure a branch `main`, preset `None`, sem build command, diretório de saída `Melatonina-Gummy/SITE` e mantenha a raiz do projeto no padrão (raiz do repositório) para que a pasta `functions/` seja detectada. A rota `functions/api/transaction.js` atende `POST /api/transaction`.
+
+No dashboard, abra **Workers & Pages → seu projeto → Settings → Variables and Secrets** e adicione `PARADISE_API_KEY` como **Secret** no ambiente **Production**. Salve e faça um novo deploy. Configure `PARADISE_PRODUCT_HASH`, `PARADISE_API_URL` e `PARADISE_POSTBACK_URL` como variáveis não secretas apenas se precisar substituir os padrões. A Function do cartão ainda não foi migrada para o Cloudflare; o endpoint `/api/cartao` existe apenas no servidor local.
+
+Para a Vercel, cadastre as mesmas variáveis nas configurações do projeto. Não coloque a chave em `config.js`, no frontend ou no GitHub.
 
 O cartão de três potes tem contorno luminoso fixo. O botão “Comprar agora” desse kit cresce 3,5% e volta ao tamanho inicial a cada 2,2 segundos. Em aparelhos com movimento reduzido, apenas o brilho varia suavemente.
 

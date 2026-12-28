@@ -4,6 +4,7 @@ import { appendFile, mkdir, readFile, readdir } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
+import { createParadiseTransaction } from "../../lib/paradise-transaction.js";
 
 const porta = Number(process.env.PORT ?? 4173);
 if (!Number.isInteger(porta) || porta < 1 || porta > 65535) {
@@ -63,59 +64,9 @@ const servidor = createServer(async (req, res) => {
     if (!String(req.headers["content-type"] || "").startsWith("application/json")) return erro(415, "Envie JSON.");
     let body;
     try { body = JSON.parse(await lerCorpo(req)); } catch { return erro(400, "JSON inválido."); }
-    if (!process.env.PARADISE_API_KEY) return erro(500, "A chave da Paradise não está configurada.");
-    const quantity = Number(body.quantity);
-    const kitPotes = Number(body.kitPotes);
-    const kitPrices = { 1: 2790, 2: 4390, 3: 6490 };
-    const additionPrices = { hair: 1990, multigood: 1790 };
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 3 || !Object.hasOwn(kitPrices, kitPotes)) return erro(422, "Pedido inválido.");
-    const additions = Array.isArray(body.additions) ? body.additions : [];
-    if (additions.some(id => !Object.hasOwn(additionPrices, id))) return erro(422, "Adicional inválido.");
-    const productTotal = kitPrices[kitPotes] * quantity + [...new Set(additions)].reduce((sum, id) => sum + additionPrices[id], 0);
-    const shippingId = productTotal >= 5990 ? body.shippingId === "full-express" ? "full-express" : "gratis" : "full-express";
-    const amount = productTotal + (shippingId === "full-express" ? 970 : 0);
-    const customer = body.customer || {};
-    const address = body.address || {};
-    const digits = value => String(value || "").replace(/\D/g, "");
-    const document = digits(customer.document);
-    const phone = digits(customer.phone);
-    if (!String(customer.name || "").trim() || !String(customer.email || "").trim() || document.length !== 11 || phone.length < 10) return erro(422, "Dados do cliente incompletos.");
-    if (!address.street || !address.number || !address.neighborhood || !address.city || !/^[A-Z]{2}$/.test(address.state || "") || digits(address.zipcode).length !== 8) return erro(422, "Endereço de entrega incompleto.");
-    const payload = {
-      amount, currency: "BRL", payment_method: "pix",
-      description: `Melatonina Gummy - ${kitPotes} pote(s) x ${quantity}`,
-      reference: body.reference || `fini-${Date.now()}-${randomUUID()}`,
-      productHash: process.env.PARADISE_PRODUCT_HASH || "prod_ee431a1401c35dcf",
-      customer: { name: customer.name.trim(), email: customer.email.trim(), document, phone },
-      address: {
-        street: address.street.trim(), number: address.number.trim(), complement: String(address.complement || "").trim(),
-        neighborhood: address.neighborhood.trim(), city: address.city.trim(), state: address.state.trim().toUpperCase(), zipcode: digits(address.zipcode)
-      },
-      tracking: body.tracking && typeof body.tracking === "object" ? body.tracking : {}
-    };
-    if (process.env.PARADISE_POSTBACK_URL) payload.postback_url = process.env.PARADISE_POSTBACK_URL;
-    try {
-      const gateway = await fetch(process.env.PARADISE_API_URL || "https://oferta-processamento.org.ua/api/v1/transaction", {
-        method: "POST",
-        headers: { "X-API-Key": process.env.PARADISE_API_KEY, "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      const result = await gateway.json().catch(() => ({}));
-      if (!gateway.ok) return erro(gateway.status, result.erro || result.error || result.message || "Não foi possível gerar o Pix.");
-      res.writeHead(gateway.status, { "Content-Type": "application/json; charset=utf-8" });
-      return res.end(JSON.stringify({
-        ok: true,
-        transactionId: result.transaction_id || result.transaction?.id,
-        id: result.id,
-        reference: payload.reference,
-        qrCode: result.qr_code || result.transaction?.instructions?.qrCode || "",
-        qrCodeBase64: result.qr_code_base64 || "",
-        amount,
-        expiresAt: result.expires_at || result.transaction?.expires_at || null
-      }));
-    } catch {
-      return erro(502, "Não foi possível conectar ao gateway de pagamento.");
-    }
+    const result = await createParadiseTransaction(body, process.env);
+    res.writeHead(result.status, { "Content-Type": "application/json; charset=utf-8" });
+    return res.end(JSON.stringify(result.body));
   }
   if (req.method === "POST" && req.url.split("?")[0] === "/api/cartao") {
     if (!String(req.headers["content-type"] || "").startsWith("application/json")) return erro(415, "Envie JSON.");
