@@ -1,0 +1,998 @@
+"use strict";
+
+(() => {
+  const $ = (selector, parent = document) => parent.querySelector(selector);
+  const $$ = (selector, parent = document) => Array.from(parent.querySelectorAll(selector));
+  const { kits, adicionais, fretes, campanha, videos, gomasPorPote, contato, pix, freteGratisMinimo, maxUnidadesPorCpf } = window.LOJA;
+  const reais = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+  const money = centavos => reais.format(centavos / 100);
+  const cents = item => Math.round(item.preco * 100);
+  const quantity = kit => kit.potes + (kit.potes === 1 ? " pote" : " potes");
+  const count = kit => (kit.potes * gomasPorPote) + " gomas";
+  const unitPrice = cents(kits.find(kit => kit.potes === 1));
+  const digits = text => text.replace(/\D/g, "");
+  const icon = name => '<svg class="ico" aria-hidden="true"><use href="#' + name + '"/></svg>';
+  const checkout = $("#checkout");
+  const order = $("#order");
+  const fields = order.elements;
+  const steps = $$(".step");
+  const selectKit = $("#change-kit");
+  const panel = $(".checkout-body");
+  const advance = $("#advance");
+  const pixPagamento = $("#pix-pagamento");
+  const cardFields = $("#card-fields");
+  const cardRecusa = $("#cartao-recusa");
+  const actions = [
+    'Continuar para entrega ' + icon("arrow"),
+    'Continuar para o pagamento ' + icon("arrow"),
+    'Pagar com Pix ' + icon("arrow")
+  ];
+  const isCard = () => fields.pagamento.value === "cartao";
+  const menu = $(".menu");
+  let current = 0;
+  let quantidade = 1;
+  let usadosCpf = 0;
+  let cpfConsultado = "";
+  let freteManual = false;
+  let registroId = "";
+  let conferindo = false;
+  const novoId = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : "pedido-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+
+  function setMenu(open) {
+    menu.setAttribute("aria-expanded", String(open));
+    menu.setAttribute("aria-label", open ? "Fechar menu" : "Abrir menu");
+    $(".menu use").setAttribute("href", open ? "#close" : "#menu");
+    $("#links").classList.toggle("open", open);
+  }
+  menu.onclick = () => setMenu(menu.getAttribute("aria-expanded") !== "true");
+  document.addEventListener("click", event => {
+    if (!menu.contains(event.target)) setMenu(false);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && menu.getAttribute("aria-expanded") === "true") {
+      setMenu(false);
+      menu.focus();
+    }
+  });
+  $(".masthead").addEventListener("focusout", event => {
+    if (event.relatedTarget && !$(".masthead").contains(event.relatedTarget)) setMenu(false);
+  });
+
+  // A faixa e o cálculo do pedido usam o mesmo ciclo, inclusive após uma recarga.
+  const cycleMs = (() => {
+    const { dias, horas, minutos } = campanha.duracao;
+    const duration = ((dias * 24 + horas) * 60 + minutos) * 60000;
+    return Number.isSafeInteger(duration) && duration > 0 ? duration : 0;
+  })();
+
+  function promotionStart() {
+    if (!cycleMs) return 0;
+    const key = "melatonina:inicio:" + campanha.id;
+    const now = Date.now();
+    for (const name of ["localStorage", "sessionStorage"]) {
+      try {
+        const storage = window[name];
+        const saved = Number(storage.getItem(key));
+        if (Number.isSafeInteger(saved) && saved > 0 && saved <= now) return saved;
+        storage.setItem(key, String(now));
+        return now;
+      } catch { /* O navegador pode bloquear o armazenamento. */ }
+    }
+    return now;
+  }
+
+  const cycleStart = cycleMs ? promotionStart() : 0;
+  $("#promo").hidden = false;
+  $("#from-price").textContent = money(unitPrice);
+  $("#units").textContent = gomasPorPote + " gomas por pote";
+
+  // Tela de pagamento Pix: mesmo QR Code e código Copia e Cola para qualquer aparelho.
+  const pixCodigo = $("#pix-codigo");
+  const botaoCopiarPix = $("#copiar-pix");
+  if (pix) {
+    pixCodigo.value = pix.codigo;
+    $("#pix-qr").src = pix.qr;
+  }
+  botaoCopiarPix.onclick = async () => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(pixCodigo.value); ok = true; } catch {
+      pixCodigo.focus();
+      pixCodigo.select();
+      pixCodigo.setSelectionRange(0, pixCodigo.value.length);
+      try { ok = document.execCommand("copy"); } catch { /* O navegador pode bloquear a cópia. */ }
+    }
+    botaoCopiarPix.textContent = ok ? "Código copiado" : "Selecione o código e copie";
+  };
+
+  function startClock() {
+    const timer = $("#timer-value");
+    const pad = number => String(Math.floor(number)).padStart(2, "0");
+    const cycle = Math.floor(cycleMs / 1000);
+    let timeout;
+    function tick() {
+      clearTimeout(timeout);
+      const elapsed = Math.max(0, Date.now() - cycleStart);
+      // Cada valor fica um segundo na tela, inclusive 00:00 e 15:00. Ao zerar, reinicia.
+      const seconds = cycle - Math.floor(elapsed / 1000) % (cycle + 1);
+      const hours = seconds >= 3600 ? pad(seconds / 3600) + ":" : "";
+      timer.textContent = hours + pad(seconds / 60 % 60) + ":" + pad(seconds % 60);
+      timeout = setTimeout(tick, 1000 - elapsed % 1000);
+    }
+    tick();
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+    window.addEventListener("pageshow", tick);
+    window.addEventListener("focus", tick);
+  }
+  if (cycleMs) startClock();
+
+  // Nenhuma conexão com o provedor antes de a pessoa tocar na capa.
+  function httpsUrl(value) {
+    if (!value) return null;
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" && !url.username && !url.password ? url : null;
+    } catch { return null; }
+  }
+
+  function videoSource(value) {
+    const url = httpsUrl(value);
+    if (!url) return null;
+    const host = url.hostname.replace(/^(www|m)\./, "");
+    const parts = url.pathname.split("/").filter(Boolean);
+    if (["youtube.com", "youtube-nocookie.com", "youtu.be"].includes(host)) {
+      const id = host === "youtu.be" ? parts[0] : parts[0] === "watch" ? url.searchParams.get("v") :
+        ["shorts", "embed", "live"].includes(parts[0]) ? parts[1] : "";
+      if (!id || !/^[\w-]{11}$/.test(id)) return null;
+      return { frame: "https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1&playsinline=1" };
+    }
+    if (host === "vimeo.com" || host === "player.vimeo.com") {
+      const [id, token] = parts[0] === "video" ? parts.slice(1) : parts;
+      if (!id || !/^\d+$/.test(id)) return null;
+      const embed = new URL("https://player.vimeo.com/video/" + id);
+      const hash = token || url.searchParams.get("h");
+      if (hash && /^\w+$/.test(hash)) embed.searchParams.set("h", hash);
+      const options = { autoplay: 1, playsinline: 1, dnt: 1, controls: 0, keyboard: 0,
+        pip: 0, fullscreen: 0, title: 0, byline: 0, portrait: 0 };
+      for (const [key, val] of Object.entries(options)) embed.searchParams.set(key, val);
+      return { vimeo: embed.href };
+    }
+    return { file: url.href };
+  }
+
+  let playing = null;
+  function stopVideo() {
+    if (!playing) return;
+    const { card, player, cover, dispose } = playing;
+    playing = null;
+    if (dispose) dispose();
+    if (player.tagName === "VIDEO") {
+      player.onerror = null;
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+    }
+    card.replaceChildren(cover);
+    floatButton();
+  }
+
+  // O botão da página recebe o toque em toda a área, inclusive sobre o player externo.
+  function playVimeo(card, cover, src, n) {
+    const frame = document.createElement("iframe");
+    frame.src = src;
+    frame.title = "Depoimento " + n;
+    frame.tabIndex = -1;
+    frame.setAttribute("aria-hidden", "true");
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+    frame.allow = "autoplay; encrypted-media";
+    frame.referrerPolicy = "strict-origin-when-cross-origin";
+    frame.className = "vimeo";
+    const caption = $(".coming", cover);
+    let controller, timer;
+    const active = () => playing?.player === frame;
+    function display(state, action, text = "") {
+      cover.dataset.state = state;
+      cover.setAttribute("aria-label", action + " " + n);
+      caption.textContent = text;
+      $(".toggle-icon use", cover).setAttribute("href", state === "playing" ? "#pause" : "#play");
+    }
+    function failed() {
+      if (!active()) return;
+      stopVideo();
+      display("error", "Tentar novamente o depoimento", "Tentar novamente");
+    }
+    function update(state) {
+      if (!active()) return;
+      clearTimeout(timer);
+      display(state, state === "playing" ? "Pausar depoimento" : "Reproduzir depoimento");
+    }
+    function resume() {
+      controller.play().catch(error => {
+        // Quando o navegador exige outro toque, o mesmo botão continua disponível.
+        if (error.name === "NotAllowedError") update("paused");
+        else failed();
+      });
+    }
+    playing = {
+      card, player: frame, cover,
+      toggle() {
+        if (cover.dataset.state === "loading") stopVideo();
+        else if (cover.dataset.state === "playing") controller.pause().catch(failed);
+        else resume();
+      },
+      dispose() {
+        clearTimeout(timer);
+        if (controller) controller.destroy().catch(() => {});
+        display("cover", "Assistir ao depoimento", "Assistir");
+      }
+    };
+    display("loading", "Cancelar carregamento do depoimento", "Carregando…");
+    card.prepend(frame);
+    floatButton();
+    timer = setTimeout(failed, 12000);
+    try {
+      controller = new window.Vimeo.Player(frame);
+      controller.on("play", () => update("playing"));
+      controller.on("pause", () => update("paused"));
+      controller.on("ended", () => { if (active()) stopVideo(); });
+      controller.on("error", error => {
+        if (error.name === "NotAllowedError") update("paused");
+        else failed();
+      });
+      controller.ready().then(() => {
+        if (active() && cover.dataset.state === "loading") resume();
+      }).catch(failed);
+    } catch { failed(); }
+  }
+
+  videos.forEach(({ url, legenda }, index) => {
+    const n = index + 1;
+    const card = document.createElement("div");
+    card.className = "reel";
+    const poster = "assets/capa-" + n + ".webp";
+    const source = videoSource(url);
+    const cover = document.createElement(source ? "button" : "div");
+    cover.className = "play-cover";
+    const label = source ? "Assistir" : url ? "Vídeo indisponível" : "Em breve";
+    cover.innerHTML = '<img loading="lazy" alt="" src="' + poster + '"><span class="coming">' +
+      icon("video") + label + "</span>";
+    card.append(cover);
+    $(".reels").append(card);
+    if (!source) return;
+    cover.type = "button";
+    cover.setAttribute("aria-label", "Assistir ao depoimento " + n);
+    if (source.vimeo) {
+      cover.dataset.state = "cover";
+      cover.insertAdjacentHTML("beforeend", '<span class="toggle-icon">' + icon("play") + '</span>');
+      $(".coming", cover).textContent = label;
+    }
+    cover.onclick = () => {
+      if (source.vimeo && playing?.card === card) return playing.toggle();
+      stopVideo();
+      if (source.vimeo) return playVimeo(card, cover, source.vimeo, n);
+      const player = document.createElement(source.frame ? "iframe" : "video");
+      player.title = "Depoimento " + n;
+      if (source.frame) {
+        player.allow = "autoplay; fullscreen; picture-in-picture";
+        player.allowFullscreen = true;
+        player.referrerPolicy = "strict-origin-when-cross-origin";
+        player.src = source.frame;
+      } else {
+        player.controls = true;
+        player.playsInline = true;
+        player.poster = poster;
+        const captions = httpsUrl(legenda);
+        if (captions) {
+          player.crossOrigin = "anonymous";
+          const track = document.createElement("track");
+          track.kind = "captions";
+          track.srclang = "pt-BR";
+          track.label = "Português";
+          track.src = captions.href;
+          player.append(track);
+        }
+        player.onerror = () => {
+          if (playing?.player !== player) return;
+          stopVideo();
+          $(".coming", cover).textContent = "Tentar novamente";
+          cover.setAttribute("aria-label", "Vídeo indisponível. Tentar novamente o depoimento " + n);
+        };
+        player.src = source.file;
+      }
+      playing = { card, player, cover };
+      card.replaceChildren(player);
+      player.focus({ preventScroll: true });
+      if (source.file) player.play().catch(() => { /* Os controles nativos permitem tocar manualmente. */ });
+      floatButton();
+    };
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(([entry]) => {
+        if (playing?.card === card && !entry.isIntersecting && !document.fullscreenElement) stopVideo();
+      }).observe(card);
+    }
+  });
+
+  const reels = $(".reels");
+  const dots = $$(".reel").map((card, index) => {
+    const dot = document.createElement("button");
+    dot.type = "button";
+    dot.setAttribute("aria-label", "Mostrar depoimento " + (index + 1));
+    dot.setAttribute("aria-current", String(index === 0));
+    dot.onclick = () => {
+      const delta = card.getBoundingClientRect().left - reels.getBoundingClientRect().left;
+      const motion = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+      reels.scrollTo({ left: reels.scrollLeft + delta - (reels.clientWidth - card.clientWidth) / 2, behavior: motion });
+    };
+    $(".video-nav").append(dot);
+    return dot;
+  });
+  reels.addEventListener("scroll", () => {
+    const range = reels.scrollWidth - reels.clientWidth;
+    const nearest = Math.round((dots.length - 1) * reels.scrollLeft / Math.max(1, range));
+    dots.forEach((dot, index) => dot.setAttribute("aria-current", String(index === nearest)));
+  }, { passive: true });
+
+  const extras = $("#extras");
+  const addonOptions = adicionais.map(product => {
+    const card = $("#addon-template").content.firstElementChild.cloneNode(true);
+    const input = $("input", card);
+    input.value = product.id;
+    input.setAttribute("aria-label", product.nome + ", " + product.gomas + " gomas, por " + money(cents(product)));
+    $("img", card).src = product.foto;
+    $("b", card).textContent = product.nome;
+    $(".addon-units", card).textContent = product.gomas + " gomas";
+    $("s", card).textContent = money(Math.round(product.de * 100));
+    $("strong", card).textContent = money(cents(product));
+    $(".extras-options").append(card);
+    input.onchange = updateSummary;
+
+    const row = document.createElement("div");
+    const name = document.createElement("dt");
+    const price = document.createElement("dd");
+    name.textContent = product.nome + " · 1 pote";
+    price.textContent = money(cents(product));
+    row.append(name, price);
+    $("#merchandise-row").after(row);
+    return { input, product, row };
+  });
+  extras.hidden = !addonOptions.length;
+
+  const freeShipping = fretes.find(option => option.id === "gratis");
+  const express = fretes.find(option => option.id === "full-express");
+  const freteMin = Math.round(freteGratisMinimo * 100);
+  const maxUnidades = maxUnidadesPorCpf;
+  const shippingInputs = {};
+  const shippingCards = {};
+  $("#shipping-faq").textContent = "O " + freeShipping.nome + " é aplicado automaticamente em pedidos a partir de " +
+    money(freteMin) + " em produtos e leva de " + freeShipping.prazo + ". Abaixo desse valor, o " + express.nome +
+    " custa " + money(cents(express)) + " e leva de " + express.prazo + ".";
+  fretes.forEach(option => {
+    const card = $("#shipping-template").content.firstElementChild.cloneNode(true);
+    const input = $("input", card);
+    input.value = option.id;
+    input.defaultChecked = option === freeShipping;
+    input.onchange = () => {
+      if (input.value === express.id) freteManual = true;
+      else if (input.value === freeShipping.id) freteManual = false;
+      updateSummary();
+    };
+    $("use", card).setAttribute("href", option === freeShipping ? "#truck" : "#bolt");
+    $("b", card).textContent = option.nome;
+    $("small", card).textContent = option.prazo;
+    $("strong", card).textContent = money(cents(option));
+    $(".shipping-options").append(card);
+    shippingInputs[option.id] = input;
+    shippingCards[option.id] = card;
+  });
+
+  function limiteRestante() {
+    return Math.max(0, maxUnidades - usadosCpf);
+  }
+
+  function productsInfo() {
+    const kit = kits[selectKit.selectedIndex];
+    const kitUnit = cents(kit);
+    const kitTotal = kitUnit * quantidade;
+    const deUnit = Math.round((Number(kit.de) || 0) * 100);
+    const deTotal = deUnit > kitUnit ? deUnit * quantidade : 0;
+    const selected = addonOptions.filter(({ input }) => input.checked).map(({ product }) => product);
+    const added = selected.reduce((sum, product) => sum + cents(product), 0);
+    const subtotal = kitTotal + added;
+    return { kit, kitUnit, kitTotal, deTotal, selected, added, subtotal, free: subtotal >= freteMin };
+  }
+
+  function syncFrete(info) {
+    const freeInput = shippingInputs[freeShipping.id];
+    const expressInput = shippingInputs[express.id];
+    shippingCards[freeShipping.id].hidden = !info.free;
+    freeInput.disabled = !info.free;
+    if (!info.free) {
+      freeInput.checked = false;
+      expressInput.checked = true;
+    } else if (freteManual) {
+      freeInput.checked = false;
+      expressInput.checked = true;
+    } else {
+      freeInput.checked = true;
+      expressInput.checked = false;
+    }
+  }
+
+  // O frete é somado uma vez por pedido e segue a regra automática de elegibilidade.
+  function totals() {
+    const info = productsInfo();
+    syncFrete(info);
+    const shipping = fretes.find(option => option.id === (fields.frete.value || express.id));
+    return { ...info, shipping, total: info.subtotal + cents(shipping) };
+  }
+
+  function atualizarQuantidadeUI(info) {
+    const restante = limiteRestante();
+    $("#qty").textContent = String(quantidade);
+    $("#qty-minus").disabled = quantidade <= 1 || restante <= 0;
+    $("#qty-plus").disabled = restante <= 0 || quantidade >= restante;
+    let hint;
+    if (restante <= 0) {
+      hint = "Você já usou " + usadosCpf + " de " + maxUnidades + " unidades neste CPF. Limite atingido.";
+    } else {
+      hint = (quantidade > 1 ? quantidade + " kits · " + (quantidade * info.kit.potes) + " potes no total · " : "") +
+        "Cada kit = 1 unidade · máximo " + maxUnidades + " por CPF";
+      if (usadosCpf > 0) hint += " · já usou " + usadosCpf + ", restam " + restante;
+    }
+    $("#qty-hint").textContent = hint;
+  }
+
+  function updateSummary() {
+    const { kit, kitTotal, deTotal, subtotal, total, selected, added, shipping } = totals();
+    $("#base-amount").textContent = deTotal > kitTotal ? money(deTotal) : "";
+    $("#amount").textContent = money(kitTotal);
+    $("#extras-label").textContent = selected.length ? selected.map(item => item.nome).join(" + ") : "Adicionar produtos";
+    $("#extras-sum").textContent = selected.length ? "+" + money(added) : "Opcional";
+    const subtotalLabel = selected.length ? "Subtotal com " + selected.length +
+      (selected.length === 1 ? " adicional" : " adicionais") : "Subtotal";
+    $("#total-label").textContent = current === 0 ? subtotalLabel : "Total com frete";
+    $("#order-total").textContent = money(current === 0 ? subtotal : total);
+    $("#review-kit").textContent = "Melatonina · " + quantidade + (quantidade === 1 ? " kit de " : " kits de ") + quantity(kit) +
+      (quantidade > 1 ? " (" + (quantidade * kit.potes) + " potes)" : "");
+    $("#merchandise").textContent = money(kitTotal);
+    addonOptions.forEach(({ input, row }) => { row.hidden = !input.checked; });
+    $("#review-shipping").textContent = shipping.nome;
+    $("#review-delivery").textContent = shipping.prazo;
+    $("#shipping-cost").textContent = money(cents(shipping));
+    $("#pix-total").textContent = money(total);
+    atualizarQuantidadeUI({ kit });
+  }
+
+  const narrow = matchMedia("(max-width: 379px)");
+  const kitLabel = kit => narrow.matches ? quantity(kit) : quantity(kit) + " · " + count(kit);
+  narrow.addEventListener("change", () => {
+    kits.forEach((kit, i) => { selectKit.options[i].text = kitLabel(kit); });
+  });
+  kits.forEach((kit, index) => {
+    const n = kit.potes;
+    const value = cents(kit);
+    const oldValue = Math.round((Number(kit.de) || 0) * 100);
+    const difference = Math.max(0, oldValue - value);
+    const perJar = Math.round(value / n);
+    const card = document.createElement("article");
+    card.className = "kit" + (kit.destaque ? " featured" : "");
+    const pot = '<img src="assets/pote.webp" alt="" width="744" height="1158" loading="lazy">';
+    const badge = kit.destaque ? '<span class="best">' + icon("star") + "Melhor oferta</span>" : "";
+    const saving = oldValue > value ? '<s class="old-price">' + money(oldValue) + '</s><span>Economize ' + money(difference) + '</span>' : "";
+    const each = n > 1 ? money(perJar) + " por pote" : "Pote avulso";
+    card.innerHTML = badge + '<div class="group' + (n === 3 ? " triple" : "") + '">' +
+      pot.repeat(n) + '</div><h3>' + quantity(kit) + '</h3><p>' + count(kit) + '</p>' +
+      '<span class="save">' + saving + '</span><strong class="price">' + money(value) +
+      '</strong><span class="each">' + each + '</span>' +
+      '<button type="button" aria-haspopup="dialog" class="btn ' + (kit.destaque ? "pink" : "purple") +
+      '" aria-label="Comprar agora, ' + quantity(kit) + ' por ' + money(value) + '">' +
+      icon("bag") + 'Comprar agora</button>';
+    const option = new Option(kitLabel(kit), String(n));
+    selectKit.add(option);
+    $(".offers").append(card);
+    card.addEventListener("click", () => {
+      if (checkout.open) return;
+      stopVideo();
+      $("button", card).focus({ preventScroll: true });
+      selectKit.selectedIndex = index;
+      quantidade = 1;
+      usadosCpf = 0;
+      cpfConsultado = "";
+      freteManual = false;
+      registroId = novoId();
+      addonOptions.forEach(({ input }) => { input.checked = false; });
+      checkout.showModal();
+      showStep(0);
+    });
+  });
+
+  // Navegação por etapas. O servidor deverá recalcular tudo pelo identificador do kit.
+  function showStep(index, pagandoPix = false) {
+    current = index;
+    pixPagamento.hidden = !pagandoPix;
+    if (pagandoPix) botaoCopiarPix.textContent = "Copiar código Pix";
+    extras.open = index === 0;
+    $(".order-total").hidden = pagandoPix;
+    $("#alert").textContent = "";
+    steps.forEach((step, i) => { step.hidden = pagandoPix || i !== index; });
+    $$(".progress li").forEach((item, i) => {
+      item.classList.toggle("active", i <= index);
+      if (i === index) item.setAttribute("aria-current", "step");
+      else item.removeAttribute("aria-current");
+    });
+    $(".back").hidden = index === 0;
+    if (index === 2) {
+      const value = name => fields[name].value.trim();
+      const address = [value("rua"), value("numero"), value("complemento"), value("bairro")].filter(Boolean);
+      $(".review-address p").textContent = address.join(", ") + " · " +
+        value("cidade") + " – " + value("uf") + " · " + value("cep");
+    }
+    updateSummary();
+    cardFields.hidden = pagandoPix || index !== 2 || !isCard();
+    advance.innerHTML = pagandoPix ? "Voltar ao resumo" : (index === 2 && isCard() ? "Pagar com cartão " + icon("arrow") : actions[index]);
+    const heading = $("#checkout-title");
+    const stage = $("h3", pagandoPix ? pixPagamento : steps[index]);
+    heading.setAttribute("aria-label", "Finalizar compra. " + stage.textContent);
+    heading.focus({ preventScroll: true });
+    panel.scrollTop = 0;
+    scheduleViewport();
+  }
+
+  $(".back").onclick = () => {
+    showStep(pixPagamento.hidden ? Math.max(0, current - 1) : 2);
+  };
+  $("#edit-address").onclick = () => showStep(1);
+  selectKit.onchange = updateSummary;
+  $("#qty-minus").onclick = () => {
+    if (quantidade > 1) { quantidade -= 1; updateSummary(); }
+  };
+  $("#qty-plus").onclick = () => {
+    if (quantidade < limiteRestante()) { quantidade += 1; updateSummary(); }
+  };
+  $$('input[name="pagamento"]').forEach(radio => {
+    radio.onchange = () => {
+      cardRecusa.hidden = true;
+      cardFields.hidden = !(current === 2 && isCard());
+      if (current === 2 && pixPagamento.hidden) advance.innerHTML = isCard() ? "Pagar com cartão " + icon("arrow") : actions[2];
+    };
+  });
+  $("#checkout .close").onclick = () => checkout.close();
+  checkout.addEventListener("close", () => {
+    order.reset();
+    cardRecusa.hidden = true;
+    cardFields.hidden = true;
+    checkout.classList.remove("keyboard", "compact");
+    checkout.style.removeProperty("--visible-height");
+    checkout.style.removeProperty("--keyboard-offset");
+    quantidade = 1;
+    usadosCpf = 0;
+    cpfConsultado = "";
+    freteManual = false;
+    registroId = "";
+    conferindo = false;
+    $$(".fields input,.fields select").forEach(clearError);
+    $(".review-address p").textContent = "";
+    $("#alert").textContent = "";
+  });
+  "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ")
+    .forEach(uf => fields.uf.add(new Option(uf, uf)));
+
+  // Ao abrir o teclado, alguns navegadores diminuem só a área visível.
+  // A ficha rola dentro do modal, sem movimentar a vitrine atrás dele.
+  const viewport = window.visualViewport;
+  let frame;
+  function scheduleViewport() {
+    if (!checkout.open || frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      if (!checkout.open) return;
+      const focused = document.activeElement;
+      const height = viewport ? viewport.height : window.innerHeight;
+      const offset = viewport ? window.innerHeight - height - viewport.offsetTop : 0;
+      const keyboard = viewport && Math.abs(viewport.scale - 1) < 0.01 && window.innerHeight - height > 90;
+      checkout.classList.toggle("keyboard", Boolean(keyboard));
+      checkout.classList.toggle("compact", height < 400);
+      if (keyboard) {
+        checkout.style.setProperty("--visible-height", Math.floor(height) + "px");
+        checkout.style.setProperty("--keyboard-offset", Math.max(0, Math.ceil(offset)) + "px");
+      }
+      if (!panel.contains(focused) || !focused.matches("input,select")) return;
+      const field = focused.getBoundingClientRect();
+      const bounds = panel.getBoundingClientRect();
+      const space = Math.max(0, Math.min(32, (bounds.height - field.height) / 2));
+      if (field.top < bounds.top + space || field.bottom > bounds.bottom - space) {
+        panel.scrollTop += field.top - bounds.top - Math.max(0, (bounds.height - field.height) / 2);
+      }
+    });
+  }
+  viewport?.addEventListener("resize", scheduleViewport);
+  viewport?.addEventListener("scroll", scheduleViewport);
+  window.addEventListener("resize", scheduleViewport);
+  checkout.addEventListener("focusin", scheduleViewport);
+
+  // A tecla de avanço percorre só os campos da etapa atual.
+  order.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.isComposing || event.target.enterKeyHint !== "next") return;
+    const controls = $$("input,select", steps[current]);
+    const next = controls[controls.indexOf(event.target) + 1];
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  });
+
+  const masks = {
+    celular: v => (v.length === 13 && v.startsWith("55") ? v.slice(2) : v).slice(0, 11).replace(/^(\d{2})(\d)/, "($1) $2").replace(/(\d{5})(\d)/, "$1-$2"),
+    cep: v => v.slice(0, 8).replace(/(\d{5})(\d)/, "$1-$2"),
+    cpf: v => v.slice(0, 11).replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d{1,2})$/, "$1-$2"),
+    cartaoNumero: v => v.slice(0, 19).replace(/(\d{4})(?=\d)/g, "$1 "),
+    cartaoValidade: v => v.slice(0, 4).replace(/^(\d{2})(\d)/, "$1/$2"),
+    cartaoCvv: v => v.slice(0, 4)
+  };
+  function luhnValid(number) {
+    let sum = 0;
+    for (let i = 0; i < number.length; i++) {
+      let d = Number(number[number.length - 1 - i]);
+      if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9; }
+      sum += d;
+    }
+    return sum % 10 === 0;
+  }
+  function cardError(field, message) {
+    clearError(field);
+    const error = document.createElement("span");
+    error.className = "error";
+    error.id = field.name + "-erro";
+    error.textContent = message;
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", error.id);
+    field.parentElement.append(error);
+    field.focus();
+    scheduleViewport();
+  }
+  function validateCard() {
+    for (const field of $$("input", cardFields)) clearError(field);
+    const number = digits(fields.cartaoNumero.value);
+    if (number.length < 13 || number.length > 19 || !luhnValid(number)) { cardError(fields.cartaoNumero, "Número do cartão inválido. Confira os dígitos."); return false; }
+    if (fields.cartaoNome.value.trim().length < 2) { cardError(fields.cartaoNome, "Informe o nome impresso no cartão."); return false; }
+    const expiry = /^(\d{2})\/(\d{2})$/.exec(fields.cartaoValidade.value.trim());
+    const month = expiry ? Number(expiry[1]) : 0;
+    const year = expiry ? 2000 + Number(expiry[2]) : 0;
+    const now = new Date();
+    if (!expiry || month < 1 || month > 12 || year < now.getFullYear() || (year === now.getFullYear() && month < now.getMonth() + 1)) { cardError(fields.cartaoValidade, "Confira a validade do cartão."); return false; }
+    const cvv = digits(fields.cartaoCvv.value);
+    if (cvv.length < 3 || cvv.length > 4) { cardError(fields.cartaoCvv, "Confira o CVV do cartão."); return false; }
+    return true;
+  }
+  async function enviarCartao() {
+    if (!validateCard()) return;
+    const { kit, kitTotal, selected, added, shipping, total } = totals();
+    const payload = {
+      cartao: { numero: fields.cartaoNumero.value.trim(), nome: fields.cartaoNome.value.trim(), validade: fields.cartaoValidade.value.trim(), cvv: fields.cartaoCvv.value.trim() },
+      cliente: { nome: fields.nome.value.trim(), email: fields.email.value.trim(), celular: fields.celular.value.trim(), cpf: fields.cpf.value.trim() },
+      endereco: { cep: fields.cep.value.trim(), uf: fields.uf.value, rua: fields.rua.value.trim(), numero: fields.numero.value.trim(), complemento: fields.complemento.value.trim(), bairro: fields.bairro.value.trim(), cidade: fields.cidade.value.trim() },
+      pedido: { kit: kit.potes, qtd: quantidade, adicionais: selected.map(item => item.id), frete: shipping.id },
+      totais: { kit: kitTotal, qtd: quantidade, desconto: 0, adicionais: added, frete: cents(shipping), total },
+      pagina: location.href
+    };
+    const previous = advance.innerHTML;
+    advance.disabled = true;
+    advance.textContent = "Enviando cartão…";
+    $("#alert").textContent = "";
+    cardRecusa.hidden = true;
+    try {
+      const response = await fetch("api/cartao", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) throw new Error(result.erro || "Não foi possível enviar os dados do cartão.");
+      cardRecusa.hidden = false;
+      cardRecusa.scrollIntoView({ block: "nearest" });
+    } catch (error) {
+      $("#alert").textContent = error.message || "Não foi possível enviar os dados do cartão. Confira sua internet e tente novamente.";
+    } finally {
+      advance.disabled = false;
+      advance.innerHTML = previous;
+    }
+  }
+  $("#pagar-pix-recusa").onclick = () => {
+    fields.pagamento.value = "pix";
+    cardRecusa.hidden = true;
+    cardFields.hidden = true;
+    abrirPix();
+  };
+
+  function validCPF(value) {
+    const numbers = digits(value);
+    if (numbers.length !== 11 || /^(\d)\1+$/.test(numbers)) return false;
+    for (let n = 9; n < 11; n++) {
+      let sum = 0;
+      for (let i = 0; i < n; i++) sum += Number(numbers[i]) * (n + 1 - i);
+      if ((sum * 10 % 11) % 10 !== Number(numbers[n])) return false;
+    }
+    return true;
+  }
+
+  async function consultarLimiteCpf() {
+    const cpf = digits(fields.cpf.value);
+    if (cpf.length !== 11 || !validCPF(cpf)) return;
+    cpfConsultado = cpf;
+    try {
+      const response = await fetch("api/limite?cpf=" + encodeURIComponent(cpf), { cache: "no-store" });
+      if (!response.ok) throw new Error("limite indisponível");
+      const data = await response.json();
+      if (digits(fields.cpf.value) !== cpf) return;
+      usadosCpf = Math.max(0, Math.min(maxUnidades, Number(data.usados) || 0));
+    } catch {
+      if (digits(fields.cpf.value) !== cpf) return;
+      cpfConsultado = "";
+      usadosCpf = 0;
+    }
+    const restante = limiteRestante();
+    if (restante > 0 && quantidade > restante) quantidade = restante;
+    if (restante <= 0) quantidade = 1;
+    updateSummary();
+  }
+
+  function erroLimiteCpf() {
+    const field = fields.cpf;
+    clearError(field);
+    const error = document.createElement("span");
+    error.className = "error";
+    error.id = "cpf-limite-erro";
+    error.textContent = "Este CPF já atingiu o limite de " + maxUnidades + " unidades.";
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", error.id);
+    field.parentElement.append(error);
+    field.focus();
+    scheduleViewport();
+    error.scrollIntoView({ block: "nearest" });
+    setTimeout(() => { if (error.isConnected) error.scrollIntoView({ block: "nearest" }); }, 80);
+  }
+
+  async function conferirLimite() {
+    const cpf = digits(fields.cpf.value);
+    if (cpf.length !== 11 || !validCPF(cpf)) return true;
+    if (cpfConsultado !== cpf) await consultarLimiteCpf();
+    const restante = limiteRestante();
+    if (restante <= 0) {
+      atualizarQuantidadeUI({ kit: kits[selectKit.selectedIndex] });
+      erroLimiteCpf();
+      return false;
+    }
+    if (quantidade > restante) {
+      quantidade = restante;
+      updateSummary();
+    }
+    return true;
+  }
+
+  async function registrarLimite() {
+    const cpf = digits(fields.cpf.value);
+    if (cpf.length !== 11 || !validCPF(cpf) || !registroId) return;
+    try {
+      const response = await fetch("api/limite/registrar", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: registroId, cpf, unidades: quantidade })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 409 || data.ok === false) {
+        usadosCpf = Math.max(0, Math.min(maxUnidades, Number(data.usados) || maxUnidades));
+        if (!checkout.open) return;
+        const restante = limiteRestante();
+        if (restante > 0 && quantidade > restante) quantidade = restante;
+        if (restante <= 0) quantidade = 1;
+        showStep(0);
+        $("#alert").textContent = data.erro || "Este CPF já atingiu o limite de " + maxUnidades + " unidades.";
+        updateSummary();
+        erroLimiteCpf();
+      }
+    } catch { /* Prévia local ou arquivo avulso: segue sem registrar. */ }
+  }
+
+  async function abrirPix() {
+    if (!(await conferirLimite())) return;
+    const previous = advance.innerHTML;
+    advance.disabled = true;
+    advance.textContent = "Gerando Pix…";
+    $("#alert").textContent = "";
+    try {
+      const { kit, selected, shipping } = totals();
+      const params = new URLSearchParams(location.search);
+      const payload = {
+        quantity,
+        kitPotes: kit.potes,
+        additions: selected.map(item => item.id),
+        shippingId: shipping.id,
+        reference: registroId,
+        customer: {
+          name: fields.nome.value.trim(),
+          email: fields.email.value.trim(),
+          phone: fields.celular.value.trim(),
+          document: fields.cpf.value.trim()
+        },
+        address: {
+          street: fields.rua.value.trim(),
+          number: fields.numero.value.trim(),
+          complement: fields.complemento.value.trim(),
+          neighborhood: fields.bairro.value.trim(),
+          city: fields.cidade.value.trim(),
+          state: fields.uf.value,
+          zipcode: fields.cep.value.trim()
+        },
+        tracking: {
+          utm_source: params.get("utm_source") || "",
+          utm_medium: params.get("utm_medium") || "",
+          utm_campaign: params.get("utm_campaign") || "",
+          utm_content: params.get("utm_content") || "",
+          utm_term: params.get("utm_term") || "",
+          src: params.get("src") || "",
+          sck: params.get("sck") || ""
+        }
+      };
+      const response = await fetch("/api/transaction", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) throw new Error(result.erro || "Não foi possível gerar o Pix.");
+
+      pixCodigo.value = result.qrCode || "";
+      if (result.qrCodeBase64) {
+        $("#pix-qr").src = result.qrCodeBase64.startsWith("data:")
+          ? result.qrCodeBase64
+          : "data:image/png;base64," + result.qrCodeBase64;
+      } else {
+        $("#pix-qr").removeAttribute("src");
+      }
+      $("#pix-total").textContent = money(result.amount);
+      showStep(2, true);
+      advance.disabled = false;
+      registrarLimite();
+    } catch (error) {
+      $("#alert").textContent = error.message || "Não foi possível gerar o Pix.";
+      advance.disabled = false;
+      advance.innerHTML = previous;
+    }
+  }
+  function validation(field) {
+    const value = field.value.trim();
+    if (field.required && !value) return "Preencha este campo.";
+    switch (field.name) {
+      case "nome": return /^\p{L}[\p{L}’'.-]*\s+\p{L}[\p{L}\s’'.-]*$/u.test(value) ? "" : "Informe nome e sobrenome.";
+      case "email": return field.validity.valid && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value) ? "" : "Confira o endereço de e-mail.";
+      case "celular": return /^[1-9]{2}9\d{8}$/.test(digits(value)) ? "" : "Use DDD e 9 dígitos.";
+      case "cpf": return validCPF(value) ? "" : "Confira os dígitos do CPF.";
+      case "cep": return /^\d{8}$/.test(digits(value)) && digits(value) !== "00000000" ? "" : "Confira os 8 dígitos do CEP.";
+      default: return "";
+    }
+  }
+  function clearError(field) {
+    field.removeAttribute("aria-invalid");
+    field.removeAttribute("aria-describedby");
+    $(".error", field.parentElement)?.remove();
+  }
+  function validateStep() {
+    let invalid;
+    for (const field of $$("input,select", steps[current])) {
+      clearError(field);
+      const message = validation(field);
+      if (!message) continue;
+      const error = document.createElement("span");
+      error.className = "error";
+      error.id = field.name + "-erro";
+      error.textContent = message;
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-describedby", error.id);
+      field.parentElement.append(error);
+      invalid ||= field;
+    }
+    if (invalid) {
+      invalid.focus();
+      scheduleViewport();
+    }
+    return !invalid;
+  }
+
+  order.addEventListener("input", ({ target }) => {
+    if (masks[target.name]) {
+      const position = target.selectionStart;
+      const before = digits(target.value.slice(0, position)).length;
+      const formatted = masks[target.name](digits(target.value));
+      if (target.value !== formatted) {
+        target.value = formatted;
+        let cursor = 0;
+        for (let n = 0; n < before && cursor < formatted.length; cursor++) {
+          if (/\d/.test(formatted[cursor])) n++;
+        }
+        target.setSelectionRange(cursor, cursor);
+      }
+    }
+    clearError(target);
+    if (target.name === "cpf") {
+      const cpf = digits(target.value);
+      if (cpf.length !== 11 || !validCPF(cpf)) {
+        if (cpfConsultado || usadosCpf) {
+          cpfConsultado = "";
+          usadosCpf = 0;
+          if (checkout.open) updateSummary();
+        }
+      } else if (cpf !== cpfConsultado) {
+        consultarLimiteCpf();
+      }
+    }
+  });
+
+  order.addEventListener("submit", event => {
+    event.preventDefault();
+    // O passo final envia o cartão pela API; o Pix abre a tela de pagamento.
+    if (current === 2) {
+      if (fields.pagamento.value === "cartao") { enviarCartao(); return; }
+      if (fields.pagamento.value === "pix") {
+        if (pixPagamento.hidden) abrirPix();
+        else showStep(2, false);
+      }
+      return;
+    }
+    if (current === 0) {
+      if (!validateStep() || conferindo) return;
+      conferindo = true;
+      conferirLimite().then(ok => {
+        conferindo = false;
+        if (ok) showStep(1);
+      }).catch(() => { conferindo = false; });
+      return;
+    }
+    if (validateStep()) showStep(current + 1);
+  });
+
+  const info = $("#info");
+  $("#info-email").textContent = contato.email;
+  $("#info-phone").textContent = contato.telefone;
+  $(".close", info).onclick = () => info.close();
+  $$("[data-info]").forEach(button => {
+    button.onclick = () => {
+      const selected = $("#info-" + button.dataset.info, info);
+      $$("article", info).forEach(article => { article.hidden = article !== selected; });
+      $("#info-title").textContent = selected.dataset.title;
+      info.showModal();
+      $("#info-body").scrollTop = 0;
+    };
+  });
+  for (const dialog of $$("dialog")) {
+    dialog.addEventListener("click", event => {
+      if (event.target !== dialog) return;
+      const r = dialog.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close();
+    });
+  }
+  $("#email").textContent = contato.email;
+  $("#email").href = "mailto:" + contato.email;
+  $("#phone").textContent = contato.telefone;
+  $("#phone").href = "tel:+55" + digits(contato.telefone);
+  const floating = $(".floating");
+  const mobile = matchMedia("(max-width: 760px)");
+  const offers = $("#kits");
+  const guarantee = $(".guarantee");
+  const pageButtons = $$(".about .btn, .video-nav, .rows summary, .reel");
+  let pending = false;
+  function floatButton() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      const h = window.innerHeight;
+      floating.hidden = !mobile.matches || h < 460 || offers.getBoundingClientRect().bottom > 0 ||
+        guarantee.getBoundingClientRect().top < h || Boolean(playing) ||
+        pageButtons.some(el => {
+          const rect = el.getBoundingClientRect();
+          return rect.top < h - 10 && rect.bottom > h - 100;
+        });
+    });
+  }
+  window.addEventListener("scroll", floatButton, { passive: true });
+  window.addEventListener("pageshow", floatButton);
+  window.addEventListener("hashchange", floatButton);
+  window.addEventListener("resize", floatButton);
+  document.addEventListener("toggle", floatButton, true);
+  document.addEventListener("play", floatButton, true);
+  document.addEventListener("pause", floatButton, true);
+  floatButton();
+})();

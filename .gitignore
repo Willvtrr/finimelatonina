@@ -1,0 +1,7 @@
+.DS_Store
+**/._*
+.env
+.env.*
+.vercel/
+Melatonina-Gummy/SITE/dados-privados/
+SITE (2)/
