@@ -1,0 +1,18 @@
+{
+  "name": "melatonina-gummy",
+  "main": "./src/index.js",
+  "compatibility_date": "2026-12-16",
+  "keep_vars": true,
+  "assets": {
+    "directory": "./Melatonina-Gummy/SITE",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "melatonina-cartoes",
+      "database_id": "e7b2ebab-6b49-4d68-a677-6e4dba1f0e86"
+    }
+  ]
+}
