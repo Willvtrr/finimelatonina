@@ -10,30 +10,6 @@
   const cents = item => Math.round(item.preco * 100);
   const quantity = kit => kit.potes + (kit.potes === 1 ? " pote" : " potes");
   const count = kit => (kit.potes * gomasPorPote) + " gomas";
-  const trackingKeys = [
-    "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
-    "xcod", "src", "sck", "fbclid", "gclid", "gbraid", "wbraid",
-    "ttclid", "tbclid", "msclkid", "kclid", "obclid"
-  ];
-  function trackingParams() {
-    const params = new URLSearchParams(location.search);
-    const stored = {};
-    try {
-      trackingKeys.forEach(key => {
-        const value = localStorage.getItem(key);
-        if (value) stored[key] = value;
-      });
-    } catch {}
-    const result = {};
-    let totalLength = 0;
-    for (const key of trackingKeys) {
-      const value = String(params.get(key) || stored[key] || "").slice(0, 32);
-      if (!value || totalLength + value.length > 256) continue;
-      result[key] = value;
-      totalLength += value.length;
-    }
-    return result;
-  }
   const unitPrice = cents(kits.find(kit => kit.potes === 1));
   const digits = text => text.replace(/\D/g, "");
   const icon = name => '<svg class="ico" aria-hidden="true"><use href="#' + name + '"/></svg>';
@@ -1116,7 +1092,6 @@
     try {
       const { kit, selected, shipping } = totals();
       const melatoninAddon = selected.find(item => item.kitPotes);
-      const tracking = trackingParams();
       const payload = {
         orderType: checkoutMode,
         quantity: quantidade,
@@ -1141,7 +1116,6 @@
           state: fields.uf.value,
           zipcode: fields.cep.value.trim()
         },
-        tracking,
         demoPixDiscount: false,
         cardDeclinePixDiscount: pixDiscountActive
       };
@@ -1158,18 +1132,11 @@
         $("#pix-qr").src = result.qrCodeBase64.startsWith("data:")
           ? result.qrCodeBase64
           : "data:image/png;base64," + result.qrCodeBase64;
-      } else if (result.qrCode && window.QRCode) {
-        const qrContainer = document.createElement("div");
-        new QRCode(qrContainer, {
-          text: result.qrCode,
-          width: 176,
-          height: 176
-        });
-        const qrCanvas = $("canvas", qrContainer);
-        const qrImage = $("img", qrContainer);
-        $("#pix-qr").src = qrCanvas
-          ? qrCanvas.toDataURL("image/png")
-          : qrImage?.src || "";
+      } else if (result.qrCode && window.qrcode) {
+        const qr = window.qrcode(0, "L");
+        qr.addData(result.qrCode, "Byte");
+        qr.make();
+        $("#pix-qr").src = qr.createDataURL(2, 4);
       } else {
         $("#pix-qr").removeAttribute("src");
       }
