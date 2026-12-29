@@ -627,7 +627,13 @@
   }
 
   function updateSummary() {
-    const { kit, kitTotal, deTotal, discountedSubtotal, total, discountAmount, selected, added, shipping, baseName, baseDescription } = totals();
+    const { kit, kitTotal, deTotal, discountedSubtotal, total, discountAmount, selected, added, shipping, baseName, baseDescription, subtotal } = totals();
+    const remainingForFreeShipping = Math.max(0, freteMin - subtotal);
+    const shippingProgress = $("#shipping-progress");
+    shippingProgress.textContent = remainingForFreeShipping > 0
+      ? "Faltam " + money(remainingForFreeShipping) + " para ganhar frete grátis"
+      : "";
+    shippingProgress.hidden = remainingForFreeShipping === 0;
     $("#base-amount").textContent = deTotal > kitTotal ? money(deTotal) : "";
     $("#amount").textContent = money(kitTotal);
     $("#extras-label").textContent = selected.length

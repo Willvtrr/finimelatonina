@@ -393,6 +393,7 @@ dialog[open]{animation:appear .23s cubic-bezier(.17,.8,.25,1)}
 #checkout.compact.keyboard .order-total{display:none}
 .step-head{gap:.5rem;margin-bottom:.35rem;min-height:44px}
 .step-head h3{font-size:clamp(1.02rem,4.6vw,1.25rem);letter-spacing:-.025em}
+.shipping-progress{margin:0;color:var(--purple);font-size:.78rem;font-weight:700;text-align:right;line-height:1.25}
 .step h3:focus{outline:0}
 #edit-address{color:var(--purple);text-decoration:underline;text-underline-offset:4px;font-size:.875rem;font-weight:700;min-height:44px;min-width:44px;white-space:nowrap}
 .shipping-options{display:grid;gap:8px;margin-bottom:.75rem}

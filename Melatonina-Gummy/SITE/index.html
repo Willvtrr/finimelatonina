@@ -329,7 +329,10 @@
           </div>
         </section>
         <section class="step" aria-labelledby="shipping" hidden>
-          <div class="step-head"><h3 id="shipping" tabindex="-1">Escolha o frete</h3></div>
+          <div class="step-head">
+            <h3 id="shipping" tabindex="-1">Escolha o frete</h3>
+            <p id="shipping-progress" class="shipping-progress" aria-live="polite"></p>
+          </div>
           <div class="shipping-options" role="radiogroup" aria-labelledby="shipping"></div>
           <template id="shipping-template">
             <label class="shipping-option">
