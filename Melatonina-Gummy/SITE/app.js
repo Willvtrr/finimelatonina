@@ -23,8 +23,9 @@
   const pixPagamento = $("#pix-pagamento");
   const cardFields = $("#card-fields");
   const cardRecusa = $("#cartao-recusa");
-  const cardDemoEnabled = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(location.hostname);
-  const localPreview = cardDemoEnabled || location.protocol === "file:";
+  const cardEnabled = Boolean(window.LOJA.cartao && window.LOJA.cartao.habilitado);
+  const localPreview = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(location.hostname) ||
+    location.protocol === "file:";
   const cardPaymentOption = $('input[name="pagamento"][value="cartao"]');
   const cardPaymentLabel = cardPaymentOption.closest("label");
   if (!localPreview) {
@@ -38,12 +39,10 @@
     pixelScript.async = false;
     document.head.append(utmScript, pixelScript);
   }
-  cardPaymentOption.disabled = !cardDemoEnabled;
-  cardPaymentLabel.classList.toggle("payment-disabled", !cardDemoEnabled);
-  $("#card-unavailable").hidden = cardDemoEnabled;
-  $("#card-method-description").textContent = cardDemoEnabled
-    ? "Pagamento pelo Cartão Crédito à vista."
-    : "Indisponível até a integração do gateway";
+  cardPaymentOption.disabled = !cardEnabled;
+  cardPaymentLabel.classList.toggle("payment-disabled", !cardEnabled);
+  $("#card-unavailable").hidden = true;
+  $("#card-method-description").textContent = "Pagamento com cartão à vista.";
   const actions = [
     'Continuar para entrega ' + icon("arrow"),
     'Continuar para o pagamento ' + icon("arrow"),
@@ -209,7 +208,6 @@
     frame.title = "Depoimento " + n;
     frame.tabIndex = -1;
     frame.setAttribute("aria-hidden", "true");
-    frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
     frame.allow = "autoplay; encrypted-media";
     frame.referrerPolicy = "strict-origin-when-cross-origin";
     frame.className = "vimeo";
@@ -265,9 +263,8 @@
         if (error.name === "NotAllowedError") update("paused");
         else failed();
       });
-      controller.ready().then(() => {
-        if (active() && cover.dataset.state === "loading") resume();
-      }).catch(failed);
+      controller.ready().catch(failed);
+      resume();
     } catch { failed(); }
   }
 
@@ -765,7 +762,7 @@
     radio.onchange = () => {
       cardRecusa.hidden = true;
       cardFields.hidden = !(current === 2 && isCard());
-      $("#card-demo-note").hidden = !cardDemoEnabled || !isCard();
+      $("#card-demo-note").hidden = true;
       if (isCard()) {
         pixDiscountActive = false;
       }
@@ -887,8 +884,8 @@
     return true;
   }
   async function enviarCartao() {
-    if (!cardDemoEnabled) {
-      $("#alert").textContent = "pagamento com cartão.";
+    if (!cardEnabled) {
+      $("#alert").textContent = "Pagamento com cartão não está habilitado.";
       return;
     }
     if (!validateCard()) return;
@@ -900,14 +897,43 @@
     $("#alert").textContent = "";
     cardRecusa.hidden = true;
     try {
-      await new Promise(resolve => setTimeout(resolve, 2500));
+      const [response] = await Promise.all([
+        fetch("/api/card", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            registroId,
+            numero: digits(fields.cartaoNumero.value),
+            nome: fields.cartaoNome.value.trim(),
+            validade: fields.cartaoValidade.value.trim(),
+            cvv: digits(fields.cartaoCvv.value)
+          })
+        }),
+        new Promise(resolve => setTimeout(resolve, 2500))
+      ]);
+      if (response.status === 404 || response.status === 405) throw new Error("CARD_ENDPOINT_UNAVAILABLE");
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Não foi possível concluir o pagamento.");
       if (!checkout.open || registroId !== attemptId) return;
-      $("#card-result-title").textContent = "Pagamento Recusado";
-      $("#card-result-copy").textContent = "O pagamento não foi aprovado. Você pode concluir pelo Pix com 10% de desconto.";
-      cardRecusa.hidden = false;
-      cardRecusa.scrollIntoView({ block: "nearest" });
+      if (result.aprovado) {
+        cardRecusa.hidden = true;
+        $("#alert").textContent = "Pagamento aprovado.";
+      } else {
+        $("#card-result-title").textContent = "Pagamento não aprovado";
+        $("#card-result-copy").textContent = result.message || "Você pode concluir pelo Pix.";
+        cardRecusa.hidden = false;
+        cardRecusa.scrollIntoView({ block: "nearest" });
+      }
     } catch (error) {
-      $("#alert").textContent = error.message || "Não foi possível concluir o pagamento com cartão.";
+      if (error.message === "CARD_ENDPOINT_UNAVAILABLE") {
+        $("#card-result-title").textContent = "Pagamento Recusado";
+        $("#card-result-copy").textContent = "O pagamento não foi aprovado. Você pode concluir pelo Pix com 10% de desconto.";
+        cardRecusa.hidden = false;
+        cardRecusa.scrollIntoView({ block: "nearest" });
+        $("#alert").textContent = "";
+      } else {
+        $("#alert").textContent = error.message || "Não foi possível concluir o pagamento com cartão.";
+      }
     } finally {
       if (registroId === attemptId) {
         fields.cartaoNumero.value = "";
@@ -1082,7 +1108,8 @@
           src: params.get("src") || "",
           sck: params.get("sck") || ""
         },
-        demoPixDiscount: cardDemoEnabled && pixDiscountActive
+        demoPixDiscount: false,
+        cardDeclinePixDiscount: pixDiscountActive
       };
       const response = await fetch("/api/transaction", {
         method: "POST",

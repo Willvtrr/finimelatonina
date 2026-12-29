@@ -2,6 +2,7 @@
 // O pixel da UTMify lê este global antes do carregamento do script.
 window.pixelId = "6b33e2b0e0a3238bc4697ceb";
 window.LOJA = {
+  cartao: { habilitado: true },
   kits: [
     { potes: 1, de: 40.90, preco: 27.90 },
     { potes: 3, de: 125.70, preco: 64.90, destaque: true },

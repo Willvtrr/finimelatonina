@@ -31,11 +31,11 @@ Abra [a prévia local](http://127.0.0.1:4173/). O servidor atende somente no com
 
 1. Escolha um kit, ajuste a quantidade de kits se desejar e preencha Dados e Entrega com informações fictícias.
 2. **Pix** é a única forma de pagamento disponível nos ambientes publicados. Ao tocar em **Pagar com Pix**, o site mostra o total, QR Code e código Copia e Cola retornados pela API Paradise. Com `PARADISE_API_KEY` configurada, a API cria uma cobrança real.
-3. Em `localhost` ou `127.0.0.1`, o cartão é uma **demonstração local**, não uma integração. Use somente dados fictícios: o navegador valida os campos, exibe uma animação e apresenta uma recusa simulada. Nenhuma cobrança é feita. Os scripts UTMify não são carregados nesses endereços, para isolar os dados usados na demonstração.
+3. O cartão permanece desabilitado até `window.LOJA.cartao.habilitado` ser definido como `true` após a integração server-side. Quando o cartão é recusado, o botão "Pagar com Pix e receber 10% de desconto" ativa o desconto no Pix. Os dados enviados pelo navegador devem ser tratados apenas pelo endpoint seguro do gateway; não coloque credenciais no frontend.
 4. O número, nome, validade e CVV do cartão permanecem apenas nos campos da página e são apagados após a simulação ou ao fechar o checkout. Eles não são enviados a uma API nem gravados em arquivo. O desconto demonstrativo de 10% só é aceito pelo servidor local autorizado; em produção, o servidor rejeita essa solicitação.
 5. Após a recusa simulada, **Pagar com Pix e receber 10% de desconto** cria o Pix com desconto sobre os produtos (incluindo adicionais), sem desconto no frete. A elegibilidade para frete grátis continua sendo calculada pelo subtotal dos produtos antes do desconto. A demonstração pode gerar uma cobrança real se a chave Paradise estiver configurada localmente; valide esse fluxo apenas com chamadas mockadas ou uma credencial de teste.
 
-O selo do Mercado Pago é apenas visual; o Pix é processado pela integração Paradise. A opção de cartão permanece desabilitada em qualquer domínio publicado até a integração com um gateway.
+O selo do Mercado Pago é apenas visual; o Pix é processado pela integração Paradise. O cartão permanece desabilitado até a integração server-side com um gateway.
 
 ### Integração Pix da Paradise
 
