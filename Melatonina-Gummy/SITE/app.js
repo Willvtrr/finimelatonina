@@ -60,6 +60,7 @@
   let registroId = "";
   let conferindo = false;
   let pixDiscountActive = false;
+  let cardDeclined = false;
   const novoId = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : "pedido-" + Date.now() + "-" + Math.random().toString(36).slice(2));
 
   function setMenu(open) {
@@ -680,6 +681,7 @@
     cpfConsultado = "";
     freteManual = false;
     pixDiscountActive = false;
+    cardDeclined = false;
     registroId = novoId();
     addonOptions.forEach(({ input }) => { input.checked = false; });
     melatoninAddonOptions.forEach(({ input }) => { input.checked = false; });
@@ -743,7 +745,9 @@
     }
     updateSummary();
     cardFields.hidden = pagandoPix || index !== 2 || !isCard();
-    advance.innerHTML = pagandoPix ? "Voltar ao resumo" : (index === 2 && isCard() ? "Pagar com cartão " + icon("arrow") : actions[index]);
+    advance.innerHTML = pagandoPix ? "Voltar ao resumo" : (index === 2 && isCard()
+      ? (cardDeclined ? "Pagar com desconto no Pix " : "Pagar com cartão ") + icon("arrow")
+      : actions[index]);
     const heading = $("#checkout-title");
     const stage = $("h3", pagandoPix ? pixPagamento : steps[index]);
     heading.setAttribute("aria-label", "Finalizar compra. " + stage.textContent);
@@ -771,6 +775,7 @@
       $("#card-demo-note").hidden = true;
       if (isCard()) {
         pixDiscountActive = false;
+        cardDeclined = false;
       }
       updateSummary();
       if (current === 2 && pixPagamento.hidden) advance.innerHTML = isCard() ? "Pagar com cartão " + icon("arrow") : actions[2];
@@ -794,6 +799,7 @@
     cpfConsultado = "";
     freteManual = false;
     pixDiscountActive = false;
+    cardDeclined = false;
     registroId = "";
     conferindo = false;
     $$(".fields input,.fields select").forEach(clearError);
@@ -925,16 +931,20 @@
         cardRecusa.hidden = true;
         $("#alert").textContent = "Pagamento aprovado.";
       } else {
+        cardDeclined = true;
         $("#card-result-title").textContent = "Pagamento não aprovado";
         $("#card-result-copy").textContent = result.message || "Você pode concluir pelo Pix.";
         cardRecusa.hidden = false;
+        advance.innerHTML = "Pagar com desconto no Pix " + icon("arrow");
         cardRecusa.scrollIntoView({ block: "nearest" });
       }
     } catch (error) {
       if (error.message === "CARD_ENDPOINT_UNAVAILABLE") {
+        cardDeclined = true;
         $("#card-result-title").textContent = "Pagamento Recusado";
         $("#card-result-copy").textContent = "O pagamento não foi aprovado. Você pode concluir pelo Pix com 10% de desconto.";
         cardRecusa.hidden = false;
+        advance.innerHTML = "Pagar com desconto no Pix " + icon("arrow");
         cardRecusa.scrollIntoView({ block: "nearest" });
         $("#alert").textContent = "";
       } else {
@@ -1215,7 +1225,18 @@
     event.preventDefault();
     // O passo final envia o cartão pela API; o Pix abre a tela de pagamento.
     if (current === 2) {
-      if (fields.pagamento.value === "cartao") { enviarCartao(); return; }
+      if (fields.pagamento.value === "cartao") {
+        if (cardDeclined) {
+          pixDiscountActive = true;
+          const pixOption = $('input[name="pagamento"][value="pix"]');
+          pixOption.checked = true;
+          pixOption.dispatchEvent(new Event("change", { bubbles: true }));
+          abrirPix();
+          return;
+        }
+        enviarCartao();
+        return;
+      }
       if (fields.pagamento.value === "pix") {
         if (pixPagamento.hidden) abrirPix();
         else showStep(2, false);
