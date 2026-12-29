@@ -24,9 +24,15 @@
         if (value) stored[key] = value;
       });
     } catch {}
-    return Object.fromEntries(trackingKeys.map(key =>
-      [key, params.get(key) || stored[key] || ""]
-    ));
+    const result = {};
+    let totalLength = 0;
+    for (const key of trackingKeys) {
+      const value = String(params.get(key) || stored[key] || "").slice(0, 64);
+      if (!value || totalLength + value.length > 900) continue;
+      result[key] = value;
+      totalLength += value.length;
+    }
+    return result;
   }
   const unitPrice = cents(kits.find(kit => kit.potes === 1));
   const digits = text => text.replace(/\D/g, "");
@@ -976,7 +982,9 @@
         fields.cartaoCvv.value = "";
         advance.disabled = false;
         advance.removeAttribute("aria-busy");
-        advance.innerHTML = previous;
+        advance.innerHTML = cardDeclined
+          ? "Pagar com desconto no Pix " + icon("arrow")
+          : previous;
       }
     }
   }
