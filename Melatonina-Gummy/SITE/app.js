@@ -10,6 +10,24 @@
   const cents = item => Math.round(item.preco * 100);
   const quantity = kit => kit.potes + (kit.potes === 1 ? " pote" : " potes");
   const count = kit => (kit.potes * gomasPorPote) + " gomas";
+  const trackingKeys = [
+    "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
+    "xcod", "src", "sck", "fbclid", "gclid", "gbraid", "wbraid",
+    "ttclid", "tbclid", "msclkid", "kclid", "obclid"
+  ];
+  function trackingParams() {
+    const params = new URLSearchParams(location.search);
+    const stored = {};
+    try {
+      trackingKeys.forEach(key => {
+        const value = localStorage.getItem(key);
+        if (value) stored[key] = value;
+      });
+    } catch {}
+    return Object.fromEntries(trackingKeys.map(key =>
+      [key, params.get(key) || stored[key] || ""]
+    ));
+  }
   const unitPrice = cents(kits.find(kit => kit.potes === 1));
   const digits = text => text.replace(/\D/g, "");
   const icon = name => '<svg class="ico" aria-hidden="true"><use href="#' + name + '"/></svg>';
@@ -1090,7 +1108,7 @@
     try {
       const { kit, selected, shipping } = totals();
       const melatoninAddon = selected.find(item => item.kitPotes);
-      const params = new URLSearchParams(location.search);
+      const tracking = trackingParams();
       const payload = {
         orderType: checkoutMode,
         quantity: quantidade,
@@ -1115,15 +1133,7 @@
           state: fields.uf.value,
           zipcode: fields.cep.value.trim()
         },
-        tracking: {
-          utm_source: params.get("utm_source") || "",
-          utm_medium: params.get("utm_medium") || "",
-          utm_campaign: params.get("utm_campaign") || "",
-          utm_content: params.get("utm_content") || "",
-          utm_term: params.get("utm_term") || "",
-          src: params.get("src") || "",
-          sck: params.get("sck") || ""
-        },
+        tracking,
         demoPixDiscount: false,
         cardDeclinePixDiscount: pixDiscountActive
       };
