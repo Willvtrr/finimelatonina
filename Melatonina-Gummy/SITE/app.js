@@ -1140,6 +1140,18 @@
         $("#pix-qr").src = result.qrCodeBase64.startsWith("data:")
           ? result.qrCodeBase64
           : "data:image/png;base64," + result.qrCodeBase64;
+      } else if (result.qrCode && window.QRCode) {
+        const qrContainer = document.createElement("div");
+        new QRCode(qrContainer, {
+          text: result.qrCode,
+          width: 176,
+          height: 176
+        });
+        const qrCanvas = $("canvas", qrContainer);
+        const qrImage = $("img", qrContainer);
+        $("#pix-qr").src = qrCanvas
+          ? qrCanvas.toDataURL("image/png")
+          : qrImage?.src || "";
       } else {
         $("#pix-qr").removeAttribute("src");
       }
