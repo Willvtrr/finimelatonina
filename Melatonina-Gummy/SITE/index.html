@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#181039">
   <meta name="robots" content="noindex,nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'; img-src 'self' file: data:; media-src https:; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; font-src 'self' file:; style-src 'self' file:; script-src 'self' file:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; connect-src 'self' https://tracking.utmify.com.br https://ipapi.co https://api.ipify.org https://api6.ipify.org https://www.facebook.com https://analytics.tiktok.com; form-action 'none'; base-uri 'none'; object-src 'none'; img-src 'self' file: data: https://tracking.utmify.com.br https://www.facebook.com https://analytics.tiktok.com; media-src https:; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; font-src 'self' file:; style-src 'self' file:; script-src 'self' file: https://cdn.utmify.com.br https://connect.facebook.net https://analytics.tiktok.com https://cdn.jsdelivr.net">
   <title>Melatonina Gummy | Fini e Dr. Good</title>
   <meta name="description" content="Conheça a Melatonina Gummy da Fini e Dr. Good. Gomas sabor morango, sem açúcares, em potes com 60 unidades.">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-fini-32.png">
@@ -118,6 +118,44 @@
         <a href="#kits" class="btn purple">Quero experimentar <svg class="ico"><use href="#arrow"/></svg></a>
       </div>
     </section>
+    <section class="product-catalog section" aria-labelledby="product-catalog-title">
+      <div class="wrap">
+        <h2 id="product-catalog-title">Conheça <em>nossos outros produtos</em></h2>
+        <ul class="product-grid"></ul>
+        <template id="product-template">
+          <li class="product-card">
+            <img width="1000" height="1000" loading="lazy" decoding="async">
+            <div class="product-info">
+              <h3></h3>
+              <p class="product-quantity"></p>
+              <s class="product-old-price"></s>
+              <p class="product-saving"></p>
+              <strong class="product-price"></strong>
+              <span class="product-unit">Pote avulso</span>
+            </div>
+            <button class="btn purple product-buy" type="button" aria-haspopup="dialog">
+              <svg class="ico" aria-hidden="true"><use href="#bag"/></svg>Comprar agora
+            </button>
+          </li>
+        </template>
+        <template id="melatonin-addon-template">
+          <label class="addon">
+            <input type="checkbox" name="melatonina-adicional" class="sr">
+            <img alt="" width="60" height="90" decoding="async">
+            <span class="addon-info">
+              <b></b>
+              <span class="addon-units"></span>
+              <s></s>
+              <strong></strong>
+            </span>
+            <span class="addon-action" aria-hidden="true">
+              <span class="addon-add"><svg class="ico"><use href="#plus"/></svg>Adicionar</span>
+              <span class="addon-remove"><svg class="ico"><use href="#minus"/></svg>Remover</span>
+            </span>
+          </label>
+        </template>
+      </div>
+    </section>
     <section id="depoimentos" class="stories section">
       <div class="wrap">
         <h2>Quem já <em>experimentou</em></h2>
@@ -178,10 +216,10 @@
     <div id="info-body" tabindex="0" role="region" aria-labelledby="info-title">
       <article id="info-termos" data-title="Termos de Uso" hidden>
         <h3>Como usar esta página</h3>
-        <p>Você pode comparar os kits de Melatonina Gummy, escolher a quantidade de kits e conferir os valores antes de pagar. Revise seus dados de contato e entrega antes de avançar.</p>
+        <p>Você pode comprar um produto do catálogo ou comparar os kits de Melatonina Gummy, conferir os valores e revisar seus dados de contato e entrega antes de pagar.</p>
         <h3>Preços e promoções</h3>
         <p>Os preços estão em reais. O valor por pote é uma referência arredondada. Cada oferta mostra o preço anterior riscado e o valor promocional do kit.</p>
-        <p>Você pode incluir um pote de cada produto adicional. Cada um tem preço promocional próprio. É possível retirar os adicionais antes de pagar.</p>
+        <p>Na compra de Melatonina, você pode incluir um pote de cada adicional: Creatina Gummy (de R$ 69,90 por R$ 59,90), Anti Acne Gummy (de R$ 54,90 por R$ 34,90), Gummy Hair (de R$ 54,90 por R$ 37,90), Kids Imune (de R$ 42,90 por R$ 37,90), MultiGood (de R$ 39,90 por R$ 26,90) e Vitamina C (de R$ 34,90 por R$ 17,90). Na compra de um produto do catálogo, você pode adicionar uma opção de Melatonina: 1 pote por R$ 27,90, 2 potes por R$ 43,90 ou 3 potes por R$ 64,90. Os adicionais podem ser retirados antes de pagar.</p>
         <h3>Limite por CPF</h3>
         <p>Cada cliente pode comprar no máximo 3 unidades por CPF, somando todos os pedidos. Cada kit conta como 1 unidade, independentemente de ter 1, 2 ou 3 potes. O limite considera a soma dos kits comprados pelo mesmo CPF, inclusive em compras separadas.</p>
         <h3>Pedido, entrega e pagamento</h3>
@@ -232,16 +270,16 @@
           <li><span>1</span> Dados</li><li><span>2</span> Entrega</li><li><span>3</span> Pagamento</li>
         </ol>
         <div class="summary">
-          <img src="assets/pote.webp" width="44" height="68" alt="">
-          <div class="selection"><b>Melatonina Gummy</b><label for="change-kit" class="sr">Alterar kit</label><select id="change-kit"></select></div>
+          <img id="summary-product-image" src="assets/pote.webp" width="44" height="68" alt="">
+          <div class="selection"><b id="summary-product-name">Melatonina Gummy</b><label for="change-kit" class="sr">Alterar kit</label><select id="change-kit"></select></div>
           <div class="amount" aria-live="polite" aria-atomic="true"><s id="base-amount"></s><strong id="amount"></strong></div>
         </div>
-        <div class="qty-row">
+        <div class="qty-row" id="qty-row">
           <div class="qty-info">
-            <span class="qty-label">Quantidade de kits</span>
+            <span class="qty-label" id="qty-label">Quantidade de kits</span>
             <small class="qty-hint" id="qty-hint">Cada kit conta como 1 unidade · máximo 3 por CPF</small>
           </div>
-          <div class="qty" role="group" aria-label="Quantidade de kits">
+          <div class="qty" id="qty-group" role="group" aria-label="Quantidade de kits">
             <button type="button" id="qty-minus" class="qty-btn" aria-label="Diminuir quantidade" disabled><svg class="ico" aria-hidden="true"><use href="#minus"/></svg></button>
             <output id="qty" class="qty-num" aria-live="polite" aria-label="Kits selecionados">1</output>
             <button type="button" id="qty-plus" class="qty-btn" aria-label="Aumentar quantidade"><svg class="ico" aria-hidden="true"><use href="#plus"/></svg></button>
@@ -249,12 +287,21 @@
         </div>
         <details id="extras">
           <summary>
-            <span class="extras-open">Complete seu pedido</span>
+            <span class="extras-open" id="extras-title">Complete seu pedido</span>
             <span class="extras-open extras-hint">Opcional</span>
             <span class="extras-closed" id="extras-label"></span>
             <span class="extras-closed extras-hint" id="extras-sum"></span>
           </summary>
-          <div class="extras-options"></div>
+          <p class="extras-limit-note" id="extras-limit-note" hidden>Nesta combinação, você pode adicionar no máximo 2 order bumps.</p>
+          <div class="extras-carousel">
+            <button class="extras-scroll extras-prev" type="button" aria-label="Ver produtos anteriores" aria-controls="extras-products" disabled>
+              <svg class="ico" aria-hidden="true"><use href="#arrow"/></svg>
+            </button>
+            <div class="extras-options" id="extras-products" role="group" aria-label="Produtos adicionais" tabindex="0"></div>
+            <button class="extras-scroll extras-next" type="button" aria-label="Ver próximos produtos" aria-controls="extras-products" disabled>
+              <svg class="ico" aria-hidden="true"><use href="#arrow"/></svg>
+            </button>
+          </div>
         </details>
         <template id="addon-template">
           <label class="addon">
@@ -321,7 +368,7 @@
               <input type="radio" name="pagamento" value="cartao">
               <svg class="ico" aria-hidden="true"><use href="#card"/></svg>
               <span class="pay-text">
-                <b>Cartão de crédito</b><small>Crédito à vista</small>
+                <b>Cartão de crédito</b><small id="card-method-description">Crédito à vista.</small>
                 <span class="card-brands" role="img" aria-label="Bandeiras aceitas: Visa, Mastercard, American Express, Elo e Hipercard">
                   <img src="assets/bandeiras/visa.svg" alt="" width="40" height="26">
                   <img src="assets/bandeiras/mastercard.svg" alt="" width="40" height="26">
@@ -332,21 +379,24 @@
               </span>
             </label>
           </div>
+          <p id="card-unavailable" class="payment-note" role="status" hidden>Pagamento com cartão à vista.</p>
           <div id="card-fields" class="fields" hidden>
+            <p id="card-demo-note" class="full card-demo-note" hidden>Realize seu pagamento com cartão: informe os dados solicitados.</p>
             <label class="full">Número do cartão<input name="cartaoNumero" inputmode="numeric" autocomplete="cc-number" maxlength="19" placeholder="0000 0000 0000 0000"></label>
             <label class="full">Nome impresso no cartão<input name="cartaoNome" autocomplete="cc-name" maxlength="80" placeholder="Como está no cartão"></label>
             <label>Validade<input name="cartaoValidade" inputmode="numeric" autocomplete="cc-exp" maxlength="5" placeholder="MM/AA"></label>
             <label>CVV<input name="cartaoCvv" inputmode="numeric" autocomplete="cc-csc" maxlength="4" placeholder="123"></label>
           </div>
           <div id="cartao-recusa" role="status" hidden>
-            <strong>Não foi possível autorizar agora</strong>
-            <p>Nenhum valor foi cobrado. Pague com Pix para concluir sua compra.</p>
-            <button type="button" class="btn purple" id="pagar-pix-recusa">Pagar com Pix <svg class="ico" aria-hidden="true"><use href="#arrow"/></svg></button>
+            <strong id="card-result-title">Pagamento Recusado</strong>
+            <p id="card-result-copy">O pagamento não foi aprovado. Você pode concluir pelo Pix com 10% de desconto.</p>
+            <button type="button" class="btn purple" id="pagar-pix-recusa">Pagar com Pix e receber 10% de desconto <svg class="ico" aria-hidden="true"><use href="#arrow"/></svg></button>
           </div>
           <div id="review">
             <div class="review-address"><p></p><button type="button" id="edit-address" aria-label="Editar frete e endereço">Editar</button></div>
             <dl class="receipt">
               <div id="merchandise-row"><dt id="review-kit"></dt><dd id="merchandise"></dd></div>
+              <div id="receipt-pix-discount" class="pix-discount-line" hidden><dt>Desconto Pix (10%)</dt><dd id="receipt-pix-discount-amount"></dd></div>
               <div><dt><span id="review-shipping"></span><small id="review-delivery"></small></dt><dd id="shipping-cost"></dd></div>
             </dl>
           </div>
@@ -355,6 +405,7 @@
           <svg class="ico" aria-hidden="true"><use href="#pix"/></svg>
           <h3 id="pix-title" tabindex="-1">Pagamento via Pix</h3>
           <strong id="pix-total" aria-live="polite"></strong>
+          <p id="pix-discount-copy" class="payment-note" hidden>Desconto de 10% aplicado aos produtos; o frete não recebe desconto.</p>
           <p>Escaneie o QR Code ou use o Pix Copia e Cola no app do seu banco para concluir o pagamento.</p>
           <img id="pix-qr" alt="QR Code do pagamento Pix" width="176" height="176">
           <div class="pix-code">
@@ -365,6 +416,7 @@
         <p id="alert" role="alert"></p>
       </div>
       <div class="checkout-actions">
+        <div id="pix-discount-summary" class="pix-discount-line" hidden><span>Desconto Pix (10%)</span><strong id="pix-discount-summary-amount"></strong></div>
         <div class="order-total" aria-live="polite" aria-atomic="true"><span id="total-label">Subtotal</span><strong id="order-total"></strong></div>
         <button class="btn purple" id="advance" type="submit"></button>
       </div>

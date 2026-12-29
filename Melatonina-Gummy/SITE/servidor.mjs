@@ -1,17 +1,13 @@
 // Servidor local do checkout. Execute com Node.js 24.
 import { createServer } from "node:http";
-import { appendFile, mkdir, readFile, readdir } from "node:fs/promises";
-import { extname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
+import { readFile, readdir } from "node:fs/promises";
+import { extname } from "node:path";
 import { createParadiseTransaction } from "../../lib/paradise-transaction.js";
 
 const porta = Number(process.env.PORT ?? 4173);
 if (!Number.isInteger(porta) || porta < 1 || porta > 65535) {
   throw new Error("Informe uma porta de 1 a 65535 em PORT.");
 }
-const pastaDados = process.env.PASTA_DADOS || fileURLToPath(new URL("dados-privados/", import.meta.url));
-
 function lerCorpo(req, limite = 65536) {
   return new Promise((resolve, reject) => {
     let tamanho = 0;
@@ -31,6 +27,8 @@ const tipos = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".svg": "image/svg+xml",
   ".woff2": "font/woff2"
@@ -41,7 +39,7 @@ async function listarPublicos(pasta) {
   for (const item of itens) {
     const caminho = pasta + "/" + item.name;
     if (item.isDirectory() && /^[a-z0-9-]+$/.test(item.name)) await listarPublicos(caminho);
-    else if (item.isFile() && /^[a-z0-9-]+\.(?:png|webp|woff2|svg)$/.test(item.name)) publicos.push(caminho);
+    else if (item.isFile() && /^[A-Za-z0-9 _.,()-]+\.(?:png|jpe?g|webp|woff2|svg)$/i.test(item.name)) publicos.push(caminho);
   }
 }
 for (const pasta of ["assets", "fonts"]) await listarPublicos(pasta);
@@ -64,48 +62,24 @@ const servidor = createServer(async (req, res) => {
     if (!String(req.headers["content-type"] || "").startsWith("application/json")) return erro(415, "Envie JSON.");
     let body;
     try { body = JSON.parse(await lerCorpo(req)); } catch { return erro(400, "JSON inválido."); }
-    const result = await createParadiseTransaction(body, process.env);
+    const result = await createParadiseTransaction(body, {
+      ...process.env,
+      LOCAL_CARD_DEMO: "true"
+    });
     res.writeHead(result.status, { "Content-Type": "application/json; charset=utf-8" });
     return res.end(JSON.stringify(result.body));
-  }
-  if (req.method === "POST" && req.url.split("?")[0] === "/api/cartao") {
-    if (!String(req.headers["content-type"] || "").startsWith("application/json")) return erro(415, "Envie JSON.");
-    let body;
-    try { body = JSON.parse(await lerCorpo(req)); } catch { return erro(400, "JSON inválido."); }
-    const cartao = body?.cartao || {};
-    const numero = String(cartao.numero || "").replace(/\D/g, "");
-    const nome = String(cartao.nome || "").trim();
-    const validade = String(cartao.validade || "").trim();
-    const cvv = String(cartao.cvv || "").trim();
-    if (numero.length < 13 || numero.length > 19 || nome.length < 2 || !/^(0[1-9]|1[0-2])\/\d{2}$/.test(validade) || !/^\d{3,4}$/.test(cvv)) {
-      return erro(422, "Dados do cartão inválidos.");
-    }
-    const registro = {
-      id: randomUUID(),
-      criadoEm: new Date().toISOString(),
-      ip: req.socket.remoteAddress,
-      userAgent: String(req.headers["user-agent"] || ""),
-      cartao: { numero: String(cartao.numero).trim(), nome, validade, cvv },
-      cliente: body.cliente || {},
-      endereco: body.endereco || {},
-      pedido: body.pedido || {},
-      totais: body.totais || {},
-      pagina: String(body.pagina || "")
-    };
-    try {
-      await mkdir(pastaDados, { recursive: true });
-      await appendFile(join(pastaDados, "tentativas-cartao.jsonl"), JSON.stringify(registro) + "\n", { encoding: "utf8", mode: 0o600 });
-    } catch {
-      return erro(500, "Não foi possível registrar os dados do cartão.");
-    }
-    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-    return res.end(JSON.stringify({ ok: true, id: registro.id }));
   }
   if (req.method !== "GET" && req.method !== "HEAD") {
     res.setHeader("Allow", "GET, HEAD, POST");
     return erro(405, "Método não permitido.");
   }
-  const arquivo = rotas.get(req.url.split("?")[0]);
+  let caminho;
+  try {
+    caminho = decodeURIComponent(req.url.split("?")[0]);
+  } catch {
+    return erro(400, "URL inválida.");
+  }
+  const arquivo = rotas.get(caminho);
   if (!arquivo) return erro(404, "Página não encontrada.");
   try {
     const conteudo = await readFile(arquivo);

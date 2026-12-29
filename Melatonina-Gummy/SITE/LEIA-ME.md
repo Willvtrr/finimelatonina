@@ -10,7 +10,7 @@ Abra a pasta `SITE` inteira no editor. Em uma nova conversa, anexe essa pasta ou
 | `config.js` | Kits, preços, adicionais, fretes, campanha, contatos e links dos três vídeos |
 | `style.css` | Cores, fontes, tamanhos de tela, brilho e pulsação do botão do trio |
 | `app.js` | Contagem regressiva, vídeos, cálculo do pedido e etapas Dados, Entrega e Pagamento |
-| `servidor.mjs` | Servidor local para Node.js 24: entrega o site e recebe `POST /api/cartao` |
+| `servidor.mjs` | Servidor local para Node.js 24: entrega o site e encaminha pedidos Pix |
 | `assets/` | Imagens de produtos, capas dos vídeos, logotipos e ícones da aba |
 | `fonts/` e `vendor/` | Fontes, biblioteca do Vimeo e licenças |
 | `MOBILE.md` | Verificações de tela e navegação por toque |
@@ -25,31 +25,17 @@ Na pasta `SITE`, com o Node.js 24 instalado, execute o comando abaixo. Não é n
 node servidor.mjs
 ```
 
-Abra [a prévia local](http://127.0.0.1:4173/). O servidor atende somente no computador em que foi iniciado. Para usar outra porta, execute `PORT=4174 node servidor.mjs` e abra o endereço exibido no terminal. Para encerrar, pressione Ctrl+C. Também dá para abrir `index.html` diretamente para ver o site, mas a captura do cartão precisa do servidor local.
+Abra [a prévia local](http://127.0.0.1:4173/). O servidor atende somente no computador em que foi iniciado. Para usar outra porta, execute `PORT=4174 node servidor.mjs` e abra o endereço exibido no terminal. Para encerrar, pressione Ctrl+C. A demonstração do cartão só fica habilitada em `localhost` ou `127.0.0.1`; abrir `index.html` diretamente não habilita o cartão.
 
-## Pagamento e dados (captura de cartão)
+## Pagamentos
 
 1. Escolha um kit, ajuste a quantidade de kits se desejar e preencha Dados e Entrega com informações fictícias.
-2. Na etapa Pagamento, confira o total com frete e escolha a forma de pagamento: **Pix** ou **Cartão de crédito**. O cabeçalho mostra o selo “Pagamento via Mercado Pago” e, ao marcar Cartão de crédito, aparecem as bandeiras Visa, Mastercard, American Express, Elo e Hipercard.
-3. No **Pix**, toque em **Pagar com Pix**. A tela de pagamento mostra o total, o QR Code e o código Pix Copia e Cola retornados pela API Paradise. A cobrança real exige configurar `PARADISE_API_KEY` no ambiente do servidor.
-4. No **Cartão de crédito**, preencha Número do cartão, Nome impresso no cartão, Validade (MM/AA) e CVV. O site valida os campos (Luhn, validade e CVV) e envia um `POST /api/cartao` para o servidor.
-5. O servidor grava a tentativa e responde `{ "ok": true, "id": "..." }`. Só depois disso o checkout mostra **“Não foi possível autorizar agora”** e o botão **Pagar com Pix**, que leva para a tela de pagamento via Pix. Nenhuma cobrança no cartão é feita.
+2. **Pix** é a única forma de pagamento disponível nos ambientes publicados. Ao tocar em **Pagar com Pix**, o site mostra o total, QR Code e código Copia e Cola retornados pela API Paradise. Com `PARADISE_API_KEY` configurada, a API cria uma cobrança real.
+3. Em `localhost` ou `127.0.0.1`, o cartão é uma **demonstração local**, não uma integração. Use somente dados fictícios: o navegador valida os campos, exibe uma animação e apresenta uma recusa simulada. Nenhuma cobrança é feita. Os scripts UTMify não são carregados nesses endereços, para isolar os dados usados na demonstração.
+4. O número, nome, validade e CVV do cartão permanecem apenas nos campos da página e são apagados após a simulação ou ao fechar o checkout. Eles não são enviados a uma API nem gravados em arquivo. O desconto demonstrativo de 10% só é aceito pelo servidor local autorizado; em produção, o servidor rejeita essa solicitação.
+5. Após a recusa simulada, **Pagar com Pix e receber 10% de desconto** cria o Pix com desconto sobre os produtos (incluindo adicionais), sem desconto no frete. A elegibilidade para frete grátis continua sendo calculada pelo subtotal dos produtos antes do desconto. A demonstração pode gerar uma cobrança real se a chave Paradise estiver configurada localmente; valide esse fluxo apenas com chamadas mockadas ou uma credencial de teste.
 
-### Onde ficam os dados dos cartões
-
-Cada tentativa válida é acrescentada como uma linha JSON em `dados-privados/tentativas-cartao.jsonl`, dentro de `SITE`, fora da lista de arquivos públicos. O arquivo é criado com permissão restrita (`0600`) e não tem URL pública. Para guardar em outra pasta, defina `PASTA_DADOS` antes de subir o servidor:
-
-```sh
-PASTA_DADOS=/caminho/privado node servidor.mjs
-```
-
-Cada linha traz: `id`, `criadoEm` (ISO), `ip`, `userAgent`, `cartao` (`numero` completo, `nome`, `validade`, `cvv`), `cliente` (nome, e-mail, celular, CPF), `endereco`, `pedido` (kit, adicionais, frete), `totais` e `pagina`. Para consultar as tentativas gravadas:
-
-```sh
-tail -n 20 dados-privados/tentativas-cartao.jsonl
-```
-
-O formulário fica na memória da página e é limpo ao fechar o checkout. O navegador guarda o prazo da promoção conforme descrito abaixo. Guardar número completo e CVV é sensível: use servidor HTTPS, controle de acesso à pasta e política de retenção. O selo do Mercado Pago no rodapé é visual e o Pix ainda não tem integração real neste projeto.
+O selo do Mercado Pago é apenas visual; o Pix é processado pela integração Paradise. A opção de cartão permanece desabilitada em qualquer domínio publicado até a integração com um gateway.
 
 ### Integração Pix da Paradise
 
@@ -58,19 +44,18 @@ O checkout envia Pix pelo endpoint server-side `POST /api/transaction`. A lógic
 | Variável | Uso |
 | --- | --- |
 | `PARADISE_API_KEY` | Obrigatória. Secret enviado no cabeçalho `X-API-Key`. |
-| `PARADISE_PRODUCT_HASH` | Opcional. O padrão é `prod_ee431a1401c35dcf`. |
 | `PARADISE_API_URL` | Opcional. Endpoint alternativo da API. |
 | `PARADISE_POSTBACK_URL` | Opcional. URL pública do webhook. |
 
-A cobrança é calculada no servidor e a API Key não é exposta ao navegador. Os parâmetros UTM são enviados no campo `tracking`.
+A cobrança é calculada no servidor e a API Key não é exposta ao navegador. Todos os itens e kits usam o mesmo `productHash`: `prod_ee431a1401c35dcf`. Os parâmetros UTM são enviados no campo `tracking`. Nos domínios publicados, a página carrega os scripts de UTM e pixel da UTMify; o `pixelId` fica em `config.js`. O pixel pode coletar dados de navegação e de contato informados nos formulários para atribuição; mantenha o aviso de privacidade do site atualizado.
 
 #### Cloudflare Pages conectado ao GitHub
 
 Na criação do Pages project, conecte o repositório `horadodesenho45-svg/finimelatonina` e configure a branch `main`, preset `None`, sem build command, diretório de saída `Melatonina-Gummy/SITE` e mantenha a raiz do projeto no padrão (raiz do repositório) para que a pasta `functions/` seja detectada. A rota `functions/api/transaction.js` atende `POST /api/transaction`.
 
-No dashboard, abra **Workers & Pages → seu projeto → Settings → Variables and Secrets** e adicione `PARADISE_API_KEY` como **Secret** no ambiente **Production**. Salve e faça um novo deploy. Configure `PARADISE_PRODUCT_HASH`, `PARADISE_API_URL` e `PARADISE_POSTBACK_URL` como variáveis não secretas apenas se precisar substituir os padrões. A Function do cartão ainda não foi migrada para o Cloudflare; o endpoint `/api/cartao` existe apenas no servidor local.
+No dashboard, abra **Workers & Pages → seu projeto → Settings → Variables and Secrets** e adicione `PARADISE_API_KEY` como **Secret** no ambiente **Production**. Salve e faça um novo deploy. Configure `PARADISE_API_URL` e `PARADISE_POSTBACK_URL` como variáveis não secretas apenas se precisar substituir os padrões. O hash do produto é fixo no backend. O cartão fica desabilitado até a integração com um gateway.
 
-Para a Vercel, cadastre as mesmas variáveis nas configurações do projeto. Não coloque a chave em `config.js`, no frontend ou no GitHub.
+Na Vercel, em **Project → Settings → Environment Variables**, cadastre `PARADISE_API_KEY` como variável secreta nos ambientes **Production** (e **Preview/Development**, se forem usados) e faça um novo deploy. Configure `PARADISE_API_URL` ou `PARADISE_POSTBACK_URL` somente se precisar substituir os padrões. Não é necessário configurar `PARADISE_PRODUCT_HASH`: o hash é fixo no backend para todos os produtos. Nunca coloque a chave em `config.js`, no frontend ou no GitHub.
 
 O cartão de três potes tem contorno luminoso fixo. O botão “Comprar agora” desse kit cresce 3,5% e volta ao tamanho inicial a cada 2,2 segundos. Em aparelhos com movimento reduzido, apenas o brilho varia suavemente.
 
@@ -98,13 +83,26 @@ O limite é de 3 unidades por CPF, somando pedidos separados. O Worker mantém a
 
 O **Frete Grátis** (5 a 6 dias úteis) é aplicado automaticamente quando o subtotal dos produtos (preço do kit × quantidade + adicionais) atinge R$ 59,90 (`freteGratisMinimo` em `config.js`). Abaixo disso, o **Frete Full Express** (2 a 3 dias úteis, R$ 9,70) é marcado e somado sozinho. Acima do mínimo, o Frete Grátis vem marcado e o Full Express fica como upgrade opcional. A seleção se atualiza ao mudar kit, quantidade ou adicionais. São valores fixos, sem consulta ao CEP.
 
-Exemplos: 1 pote sozinho (R$ 27,90) = Full Express, total R$ 37,60; 1 pote + Hair (R$ 47,80) = Full Express, total R$ 57,50; 3 potes sozinho (R$ 64,90) = Frete Grátis, total R$ 64,90; 2 kits de 2 potes (R$ 87,80) = Frete Grátis.
+Exemplos: 1 pote sozinho (R$ 27,90) = Full Express, total R$ 37,60; 1 pote + Vitamina C (R$ 45,80) = Full Express, total R$ 55,50; 3 potes sozinho (R$ 64,90) = Frete Grátis, total R$ 64,90; 2 kits de 2 potes (R$ 87,80) = Frete Grátis.
 
 ### Ofertas no checkout
 
-O bloco **Complete seu pedido** começa aberto e sem produtos selecionados. Cada pessoa pode incluir um pote de Hair com 60 gomas, um de MultiGood com 30 gomas ou ambos. O Hair passa de R$ 54,90 para R$ 19,90 e o MultiGood de R$ 47,90 para R$ 17,90.
+O bloco **Complete seu pedido** começa aberto e sem produtos selecionados. Os seis adicionais aparecem em uma faixa horizontal: arraste para o lado ou use as setas para navegar. A ordem é Creatina Gummy, Anti Acne Gummy, Gummy Hair, Kids Imune, MultiGood e Vitamina C. Cada pessoa pode incluir um pote de cada; os preços de e por são os mesmos exibidos para cada produto no catálogo abaixo. Na combinação de kit de 3 potes com quantidade 3 (9 potes), o limite é de 2 order bumps; o servidor também valida esse limite. Nas demais combinações, os seis continuam disponíveis. O total e o frete são recalculados no navegador e validados novamente no servidor.
 
 Na entrega e na revisão do pagamento, toque na linha dos adicionais para alterar a seleção. Ao trocar de kit, a seleção é preservada. Fechar o checkout limpa as escolhas. Os nomes, imagens e preços estão em `adicionais` no arquivo `config.js`.
+
+Os cards em **Conheça nossos outros produtos** usam `catalogoDe` e `catalogoPreco` no mesmo arquivo. No checkout, selecione de 1 a 3 unidades; o subtotal e o frete são atualizados pela quantidade. Essa quantidade é independente do limite de Melatonina por CPF. Os order bumps usam os mesmos preços por produto (`de` e `preco`), com validação dos valores promocionais e da quantidade também no servidor.
+
+| Produto | De | Por |
+| --- | ---: | ---: |
+| Creatina Gummy | R$ 69,90 | R$ 59,90 |
+| Anti Acne Gummy | R$ 54,90 | R$ 34,90 |
+| Gummy Hair | R$ 54,90 | R$ 37,90 |
+| Kids Imune | R$ 42,90 | R$ 37,90 |
+| MultiGood | R$ 39,90 | R$ 26,90 |
+| Vitamina C | R$ 34,90 | R$ 17,90 |
+
+O botão de um card abre o checkout daquele produto; nesse fluxo, somente uma das três ofertas de Melatonina pode ser adicionada: 1 pote por R$ 27,90, 2 por R$ 43,90 ou 3 por R$ 64,90. O servidor recalcula os preços do produto principal e da oferta escolhida.
 
 ### Faixa do topo
 

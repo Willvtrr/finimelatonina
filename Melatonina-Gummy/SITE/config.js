@@ -1,4 +1,6 @@
-// Valores em reais. "de" é o preço riscado de cada kit; "preco" é o valor promocional.
+// Valores em reais. O preço de cada order bump corresponde ao preço do produto no catálogo.
+// O pixel da UTMify lê este global antes do carregamento do script.
+window.pixelId = "6b33e2b0e0a3238bc4697ceb";
 window.LOJA = {
   kits: [
     { potes: 1, de: 40.90, preco: 27.90 },
@@ -6,10 +8,14 @@ window.LOJA = {
     { potes: 2, de: 81.90, preco: 43.90 }
   ],
   gomasPorPote: 60,
-  // Um pote de cada adicional por pedido.
+  // Os valores "de"/"preco" dos order bumps acompanham "catalogoDe"/"catalogoPreco".
   adicionais: [
-    { id: "hair", nome: "Hair", gomas: 60, de: 54.90, preco: 19.90, foto: "assets/hair.webp" },
-    { id: "multigood", nome: "MultiGood", gomas: 30, de: 47.90, preco: 17.90, foto: "assets/multigood.webp" }
+    { id: "creatina", nome: "Creatina Gummy", gomas: 60, de: 69.90, preco: 59.90, catalogoDe: 69.90, catalogoPreco: 59.90, foto: "assets/Pote de Gominhas de Creatina Fini.png" },
+    { id: "anti-acne", nome: "Anti Acne Gummy", gomas: 60, de: 54.90, preco: 34.90, catalogoDe: 54.90, catalogoPreco: 34.90, foto: "assets/ChatGPT Image 16 de out. de 2026, 12_43_55.png" },
+    { id: "hair", nome: "Gummy Hair", gomas: 60, de: 54.90, preco: 37.90, catalogoDe: 54.90, catalogoPreco: 37.90, foto: "assets/MOCKUP_DR_GOOD_HAIR_60UN_FRENTE_1000x1000.jpg" },
+    { id: "kids-imune", nome: "Kids Imune", gomas: 30, de: 42.90, preco: 37.90, catalogoDe: 42.90, catalogoPreco: 37.90, foto: "assets/MOCKUP_DR_GOOD_KIDS_IMUNE_30UN_1000x1000.jpg" },
+    { id: "multigood", nome: "MultiGood", gomas: 30, de: 39.90, preco: 26.90, catalogoDe: 39.90, catalogoPreco: 26.90, foto: "assets/MOCKUP_DR_GOOD_MULTIGOOD_30UN_FRENTE_1000x1000.jpg" },
+    { id: "vitamina-c", nome: "Vitamina C", gomas: 30, de: 34.90, preco: 17.90, catalogoDe: 34.90, catalogoPreco: 17.90, foto: "assets/MOCKUP_DR_GOOD_VITA-C_30UN_FRENTE_1000x1000 (1).jpg" }
   ],
   // Frete grátis automático ao atingir o valor mínimo em produtos (kit × quantidade + adicionais).
   fretes: [

@@ -4,6 +4,7 @@
   const $ = (selector, parent = document) => parent.querySelector(selector);
   const $$ = (selector, parent = document) => Array.from(parent.querySelectorAll(selector));
   const { kits, adicionais, fretes, campanha, videos, gomasPorPote, contato, pix, freteGratisMinimo, maxUnidadesPorCpf } = window.LOJA;
+  const maxQuantidadeCatalogo = 3;
   const reais = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
   const money = centavos => reais.format(centavos / 100);
   const cents = item => Math.round(item.preco * 100);
@@ -22,6 +23,27 @@
   const pixPagamento = $("#pix-pagamento");
   const cardFields = $("#card-fields");
   const cardRecusa = $("#cartao-recusa");
+  const cardDemoEnabled = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(location.hostname);
+  const localPreview = cardDemoEnabled || location.protocol === "file:";
+  const cardPaymentOption = $('input[name="pagamento"][value="cartao"]');
+  const cardPaymentLabel = cardPaymentOption.closest("label");
+  if (!localPreview) {
+    const utmScript = document.createElement("script");
+    utmScript.src = "https://cdn.utmify.com.br/scripts/utms/latest.js";
+    utmScript.async = false;
+    utmScript.setAttribute("data-utmify-prevent-xcod-sck", "");
+    utmScript.setAttribute("data-utmify-prevent-subids", "");
+    const pixelScript = document.createElement("script");
+    pixelScript.src = "https://cdn.utmify.com.br/scripts/pixel/pixel.js";
+    pixelScript.async = false;
+    document.head.append(utmScript, pixelScript);
+  }
+  cardPaymentOption.disabled = !cardDemoEnabled;
+  cardPaymentLabel.classList.toggle("payment-disabled", !cardDemoEnabled);
+  $("#card-unavailable").hidden = cardDemoEnabled;
+  $("#card-method-description").textContent = cardDemoEnabled
+    ? "Pagamento pelo Cartão Crédito à vista."
+    : "Indisponível até a integração do gateway";
   const actions = [
     'Continuar para entrega ' + icon("arrow"),
     'Continuar para o pagamento ' + icon("arrow"),
@@ -31,11 +53,14 @@
   const menu = $(".menu");
   let current = 0;
   let quantidade = 1;
+  let checkoutMode = "melatonin";
+  let catalogProduct = null;
   let usadosCpf = 0;
   let cpfConsultado = "";
   let freteManual = false;
   let registroId = "";
   let conferindo = false;
+  let pixDiscountActive = false;
   const novoId = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : "pedido-" + Date.now() + "-" + Math.random().toString(36).slice(2));
 
   function setMenu(open) {
@@ -179,6 +204,8 @@
   function playVimeo(card, cover, src, n) {
     const frame = document.createElement("iframe");
     frame.src = src;
+    frame.width = String(card.clientWidth);
+    frame.height = String(card.clientHeight);
     frame.title = "Depoimento " + n;
     frame.tabIndex = -1;
     frame.setAttribute("aria-hidden", "true");
@@ -331,7 +358,30 @@
     dots.forEach((dot, index) => dot.setAttribute("aria-current", String(index === nearest)));
   }, { passive: true });
 
+  const productGrid = $(".product-grid");
+  adicionais.forEach(product => {
+    const card = $("#product-template").content.firstElementChild.cloneNode(true);
+    const image = $("img", card);
+    const originalPrice = Math.round(product.catalogoDe * 100);
+    const salePrice = Math.round(product.catalogoPreco * 100);
+    image.src = product.foto;
+    image.alt = "Pote de " + product.nome + " Fini e Dr. Good";
+    $("h3", card).textContent = product.nome;
+    $(".product-quantity", card).textContent = product.gomas + " gomas";
+    $(".product-old-price", card).textContent = money(originalPrice);
+    $(".product-saving", card).textContent = "Economize " + money(originalPrice - salePrice);
+    $(".product-price", card).textContent = money(salePrice);
+    const buyButton = $(".product-buy", card);
+    buyButton.setAttribute("aria-label", "Comprar agora, " + product.nome + " por " + money(salePrice));
+    buyButton.onclick = () => abrirCheckout("catalog", 0, product, buyButton);
+    productGrid.append(card);
+  });
+
   const extras = $("#extras");
+  const addonTrack = $(".extras-options");
+  const previousAddons = $(".extras-prev");
+  const nextAddons = $(".extras-next");
+  let lastAddonRow = $("#merchandise-row");
   const addonOptions = adicionais.map(product => {
     const card = $("#addon-template").content.firstElementChild.cloneNode(true);
     const input = $("input", card);
@@ -342,7 +392,7 @@
     $(".addon-units", card).textContent = product.gomas + " gomas";
     $("s", card).textContent = money(Math.round(product.de * 100));
     $("strong", card).textContent = money(cents(product));
-    $(".extras-options").append(card);
+    addonTrack.append(card);
     input.onchange = updateSummary;
 
     const row = document.createElement("div");
@@ -351,10 +401,102 @@
     name.textContent = product.nome + " · 1 pote";
     price.textContent = money(cents(product));
     row.append(name, price);
-    $("#merchandise-row").after(row);
-    return { input, product, row };
+    lastAddonRow.after(row);
+    lastAddonRow = row;
+    return { input, product, row, card };
+  });
+  const melatoninAddonOptions = kits.slice().sort((a, b) => a.potes - b.potes).map(kit => {
+    const product = {
+      id: "melatonina-" + kit.potes,
+      nome: "Melatonina Gummy · " + quantity(kit),
+      gomas: kit.potes * gomasPorPote,
+      de: kit.de,
+      preco: kit.preco,
+      foto: "assets/pote.webp",
+      kitPotes: kit.potes,
+      nomeCard: "Melatonina Gummy",
+      unidades: quantity(kit) + " · " + kit.potes * gomasPorPote + " gomas"
+    };
+    const card = $("#melatonin-addon-template").content.firstElementChild.cloneNode(true);
+    const input = $("input", card);
+    input.value = product.id;
+    input.setAttribute("aria-label", product.nome + ", " + product.gomas + " gomas, por " + money(cents(product)));
+    $("img", card).src = product.foto;
+    $("img", card).alt = "Pote de Melatonina Gummy";
+    $("b", card).textContent = product.nomeCard || product.nome;
+    $(".addon-units", card).textContent = product.unidades || product.gomas + " gomas";
+    $("s", card).textContent = money(Math.round(product.de * 100));
+    $("strong", card).textContent = money(cents(product));
+    input.onchange = () => {
+      if (input.checked) {
+        melatoninAddonOptions.forEach(option => {
+          if (option.input !== input) option.input.checked = false;
+        });
+      }
+      updateSummary();
+    };
+    const row = document.createElement("div");
+    const name = document.createElement("dt");
+    const price = document.createElement("dd");
+    name.textContent = product.nome;
+    price.textContent = money(cents(product));
+    row.append(name, price);
+    lastAddonRow.after(row);
+    lastAddonRow = row;
+    return { input, product, row, card };
   });
   extras.hidden = !addonOptions.length;
+
+  function syncOrderBumpLimit() {
+    const kit = kits[selectKit.selectedIndex];
+    const limited = checkoutMode === "melatonin" && kit?.potes === 3 && quantidade === 3;
+    const selected = addonOptions.filter(({ input }) => input.checked);
+    if (limited && selected.length > 2) {
+      selected.slice(2).forEach(({ input }) => { input.checked = false; });
+    }
+    const selectedCount = addonOptions.filter(({ input }) => input.checked).length;
+    addonOptions.forEach(({ input, card }) => {
+      const disabled = limited && selectedCount >= 2 && !input.checked;
+      input.disabled = disabled;
+      card.classList.toggle("addon-disabled", disabled);
+      card.setAttribute("aria-disabled", String(disabled));
+    });
+    $("#extras-limit-note").hidden = !limited;
+  }
+
+  function useAddonMode(mode) {
+    const isCatalog = mode === "catalog";
+    const options = isCatalog ? melatoninAddonOptions : addonOptions;
+    addonTrack.replaceChildren(...options.map(option => option.card));
+    addonTrack.setAttribute("aria-label", isCatalog ? "Ofertas de Melatonina" : "Produtos adicionais");
+    $("#extras-title").textContent = isCatalog ? "Adicione Melatonina Gummy" : "Complete seu pedido";
+    extras.hidden = !options.length;
+    addonTrack.scrollLeft = 0;
+    requestAnimationFrame(updateAddonScrollButtons);
+  }
+
+  function updateAddonScrollButtons() {
+    const maxScroll = Math.max(0, addonTrack.scrollWidth - addonTrack.clientWidth);
+    previousAddons.disabled = addonTrack.scrollLeft <= 1;
+    nextAddons.disabled = maxScroll <= 1 || addonTrack.scrollLeft >= maxScroll - 1;
+  }
+
+  function scrollAddons(direction) {
+    const firstAddon = $(".addon", addonTrack);
+    const gap = parseFloat(getComputedStyle(addonTrack).columnGap) || 0;
+    const distance = firstAddon ? firstAddon.getBoundingClientRect().width + gap : addonTrack.clientWidth;
+    addonTrack.scrollBy({
+      left: direction * distance,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
+    });
+  }
+
+  previousAddons.onclick = () => scrollAddons(-1);
+  nextAddons.onclick = () => scrollAddons(1);
+  addonTrack.addEventListener("scroll", updateAddonScrollButtons, { passive: true });
+  extras.addEventListener("toggle", () => requestAnimationFrame(updateAddonScrollButtons));
+  window.addEventListener("resize", updateAddonScrollButtons, { passive: true });
+  requestAnimationFrame(updateAddonScrollButtons);
 
   const freeShipping = fretes.find(option => option.id === "gratis");
   const express = fretes.find(option => option.id === "full-express");
@@ -388,16 +530,46 @@
     return Math.max(0, maxUnidades - usadosCpf);
   }
 
+  function unidadesMelatoninaNoPedido() {
+    if (checkoutMode !== "catalog") return quantidade;
+    return melatoninAddonOptions.some(({ input }) => input.checked) ? 1 : 0;
+  }
+
   function productsInfo() {
-    const kit = kits[selectKit.selectedIndex];
-    const kitUnit = cents(kit);
+    const catalogMode = checkoutMode === "catalog";
+    syncOrderBumpLimit();
+    const selectedMelatonin = catalogMode
+      ? melatoninAddonOptions.find(({ input }) => input.checked)
+      : null;
+    const kit = catalogMode
+      ? kits.find(item => item.potes === selectedMelatonin?.product.kitPotes) || kits[0]
+      : kits[selectKit.selectedIndex];
+    const kitUnit = catalogMode
+      ? Math.round(catalogProduct.catalogoPreco * 100)
+      : cents(kit);
     const kitTotal = kitUnit * quantidade;
-    const deUnit = Math.round((Number(kit.de) || 0) * 100);
+    const deUnit = Math.round((Number(catalogMode ? catalogProduct.catalogoDe : kit.de) || 0) * 100);
     const deTotal = deUnit > kitUnit ? deUnit * quantidade : 0;
-    const selected = addonOptions.filter(({ input }) => input.checked).map(({ product }) => product);
+    if (catalogMode) {
+      const canAddMelatonin = limiteRestante() > 0;
+      melatoninAddonOptions.forEach(({ input }) => {
+        input.disabled = !canAddMelatonin;
+        if (!canAddMelatonin) input.checked = false;
+      });
+    }
+    const selected = (catalogMode ? melatoninAddonOptions : addonOptions)
+      .filter(({ input }) => input.checked)
+      .map(({ product }) => product);
     const added = selected.reduce((sum, product) => sum + cents(product), 0);
     const subtotal = kitTotal + added;
-    return { kit, kitUnit, kitTotal, deTotal, selected, added, subtotal, free: subtotal >= freteMin };
+    return {
+      kit, kitUnit, kitTotal, deTotal, selected, added, subtotal,
+      free: subtotal >= freteMin,
+      baseName: catalogMode ? catalogProduct.nome : "Melatonina",
+      baseDescription: catalogMode
+        ? catalogProduct.nome + " · " + quantidade + (quantidade === 1 ? " pote" : " potes")
+        : null
+    };
   }
 
   function syncFrete(info) {
@@ -422,14 +594,30 @@
     const info = productsInfo();
     syncFrete(info);
     const shipping = fretes.find(option => option.id === (fields.frete.value || express.id));
-    return { ...info, shipping, total: info.subtotal + cents(shipping) };
+    const discountAmount = pixDiscountActive ? Math.round(info.subtotal * 0.1) : 0;
+    const discountedSubtotal = info.subtotal - discountAmount;
+    return {
+      ...info,
+      shipping,
+      discountAmount,
+      discountedSubtotal,
+      total: discountedSubtotal + cents(shipping)
+    };
   }
 
   function atualizarQuantidadeUI(info) {
-    const restante = limiteRestante();
+    const catalogMode = checkoutMode === "catalog";
+    const restante = catalogMode ? maxQuantidadeCatalogo : limiteRestante();
+    $("#qty-label").textContent = catalogMode ? "Quantidade do produto" : "Quantidade de kits";
+    $("#qty-group").setAttribute("aria-label", catalogMode ? "Quantidade do produto" : "Quantidade de kits");
+    $("#qty").setAttribute("aria-label", catalogMode ? "Unidades selecionadas" : "Kits selecionados");
     $("#qty").textContent = String(quantidade);
-    $("#qty-minus").disabled = quantidade <= 1 || restante <= 0;
-    $("#qty-plus").disabled = restante <= 0 || quantidade >= restante;
+    $("#qty-minus").disabled = quantidade <= 1;
+    $("#qty-plus").disabled = quantidade >= restante;
+    if (catalogMode) {
+      $("#qty-hint").textContent = "Cada unidade = 1 pote · máximo " + maxQuantidadeCatalogo + " por pedido";
+      return;
+    }
     let hint;
     if (restante <= 0) {
       hint = "Você já usou " + usadosCpf + " de " + maxUnidades + " unidades neste CPF. Limite atingido.";
@@ -442,23 +630,33 @@
   }
 
   function updateSummary() {
-    const { kit, kitTotal, deTotal, subtotal, total, selected, added, shipping } = totals();
+    const { kit, kitTotal, deTotal, discountedSubtotal, total, discountAmount, selected, added, shipping, baseName, baseDescription } = totals();
     $("#base-amount").textContent = deTotal > kitTotal ? money(deTotal) : "";
     $("#amount").textContent = money(kitTotal);
-    $("#extras-label").textContent = selected.length ? selected.map(item => item.nome).join(" + ") : "Adicionar produtos";
+    $("#extras-label").textContent = selected.length
+      ? selected.map(item => item.nome).join(" + ")
+      : checkoutMode === "catalog" ? "Adicionar Melatonina Gummy" : "Adicionar produtos";
     $("#extras-sum").textContent = selected.length ? "+" + money(added) : "Opcional";
     const subtotalLabel = selected.length ? "Subtotal com " + selected.length +
       (selected.length === 1 ? " adicional" : " adicionais") : "Subtotal";
     $("#total-label").textContent = current === 0 ? subtotalLabel : "Total com frete";
-    $("#order-total").textContent = money(current === 0 ? subtotal : total);
-    $("#review-kit").textContent = "Melatonina · " + quantidade + (quantidade === 1 ? " kit de " : " kits de ") + quantity(kit) +
-      (quantidade > 1 ? " (" + (quantidade * kit.potes) + " potes)" : "");
+    $("#order-total").textContent = money(current === 0 ? discountedSubtotal : total);
+    $("#pix-discount-summary").hidden = !discountAmount;
+    $("#pix-discount-summary-amount").textContent = "−" + money(discountAmount);
+    $("#receipt-pix-discount").hidden = !discountAmount;
+    $("#receipt-pix-discount-amount").textContent = "−" + money(discountAmount);
+    $("#pix-discount-copy").hidden = !discountAmount;
+    $("#review-kit").textContent = checkoutMode === "catalog"
+      ? baseDescription
+      : baseName + " · " + quantidade + (quantidade === 1 ? " kit de " : " kits de ") + quantity(kit) +
+        (quantidade > 1 ? " (" + (quantidade * kit.potes) + " potes)" : "");
     $("#merchandise").textContent = money(kitTotal);
-    addonOptions.forEach(({ input, row }) => { row.hidden = !input.checked; });
+    [...addonOptions, ...melatoninAddonOptions].forEach(({ input, row }) => { row.hidden = !input.checked; });
     $("#review-shipping").textContent = shipping.nome;
     $("#review-delivery").textContent = shipping.prazo;
     $("#shipping-cost").textContent = money(cents(shipping));
     $("#pix-total").textContent = money(total);
+    $("#qty-row").hidden = false;
     atualizarQuantidadeUI({ kit });
   }
 
@@ -467,6 +665,31 @@
   narrow.addEventListener("change", () => {
     kits.forEach((kit, i) => { selectKit.options[i].text = kitLabel(kit); });
   });
+  function abrirCheckout(mode, kitIndex, product, trigger) {
+    if (checkout.open) return;
+    stopVideo();
+    trigger?.focus({ preventScroll: true });
+    checkoutMode = mode;
+    catalogProduct = product;
+    selectKit.selectedIndex = kitIndex;
+    quantidade = 1;
+    usadosCpf = 0;
+    cpfConsultado = "";
+    freteManual = false;
+    pixDiscountActive = false;
+    registroId = novoId();
+    addonOptions.forEach(({ input }) => { input.checked = false; });
+    melatoninAddonOptions.forEach(({ input }) => { input.checked = false; });
+    const summaryImage = $("#summary-product-image");
+    summaryImage.src = product ? product.foto : "assets/pote.webp";
+    summaryImage.alt = product ? "Pote de " + product.nome + " Fini e Dr. Good" : "";
+    $("#summary-product-name").textContent = product ? product.nome : "Melatonina Gummy";
+    selectKit.hidden = mode === "catalog";
+    $("#qty-row").hidden = false;
+    useAddonMode(mode);
+    checkout.showModal();
+    showStep(0);
+  }
   kits.forEach((kit, index) => {
     const n = kit.potes;
     const value = cents(kit);
@@ -490,18 +713,7 @@
     selectKit.add(option);
     $(".offers").append(card);
     card.addEventListener("click", () => {
-      if (checkout.open) return;
-      stopVideo();
-      $("button", card).focus({ preventScroll: true });
-      selectKit.selectedIndex = index;
-      quantidade = 1;
-      usadosCpf = 0;
-      cpfConsultado = "";
-      freteManual = false;
-      registroId = novoId();
-      addonOptions.forEach(({ input }) => { input.checked = false; });
-      checkout.showModal();
-      showStep(0);
+      abrirCheckout("melatonin", index, null, $("button", card));
     });
   });
 
@@ -546,12 +758,18 @@
     if (quantidade > 1) { quantidade -= 1; updateSummary(); }
   };
   $("#qty-plus").onclick = () => {
-    if (quantidade < limiteRestante()) { quantidade += 1; updateSummary(); }
+    const maximo = checkoutMode === "catalog" ? maxQuantidadeCatalogo : limiteRestante();
+    if (quantidade < maximo) { quantidade += 1; updateSummary(); }
   };
   $$('input[name="pagamento"]').forEach(radio => {
     radio.onchange = () => {
       cardRecusa.hidden = true;
       cardFields.hidden = !(current === 2 && isCard());
+      $("#card-demo-note").hidden = !cardDemoEnabled || !isCard();
+      if (isCard()) {
+        pixDiscountActive = false;
+      }
+      updateSummary();
       if (current === 2 && pixPagamento.hidden) advance.innerHTML = isCard() ? "Pagar com cartão " + icon("arrow") : actions[2];
     };
   });
@@ -560,6 +778,11 @@
     order.reset();
     cardRecusa.hidden = true;
     cardFields.hidden = true;
+    $("#card-demo-note").hidden = true;
+    fields.cartaoNumero.value = "";
+    fields.cartaoNome.value = "";
+    fields.cartaoValidade.value = "";
+    fields.cartaoCvv.value = "";
     checkout.classList.remove("keyboard", "compact");
     checkout.style.removeProperty("--visible-height");
     checkout.style.removeProperty("--keyboard-offset");
@@ -567,6 +790,7 @@
     usadosCpf = 0;
     cpfConsultado = "";
     freteManual = false;
+    pixDiscountActive = false;
     registroId = "";
     conferindo = false;
     $$(".fields input,.fields select").forEach(clearError);
@@ -663,38 +887,44 @@
     return true;
   }
   async function enviarCartao() {
+    if (!cardDemoEnabled) {
+      $("#alert").textContent = "pagamento com cartão.";
+      return;
+    }
     if (!validateCard()) return;
-    const { kit, kitTotal, selected, added, shipping, total } = totals();
-    const payload = {
-      cartao: { numero: fields.cartaoNumero.value.trim(), nome: fields.cartaoNome.value.trim(), validade: fields.cartaoValidade.value.trim(), cvv: fields.cartaoCvv.value.trim() },
-      cliente: { nome: fields.nome.value.trim(), email: fields.email.value.trim(), celular: fields.celular.value.trim(), cpf: fields.cpf.value.trim() },
-      endereco: { cep: fields.cep.value.trim(), uf: fields.uf.value, rua: fields.rua.value.trim(), numero: fields.numero.value.trim(), complemento: fields.complemento.value.trim(), bairro: fields.bairro.value.trim(), cidade: fields.cidade.value.trim() },
-      pedido: { kit: kit.potes, qtd: quantidade, adicionais: selected.map(item => item.id), frete: shipping.id },
-      totais: { kit: kitTotal, qtd: quantidade, desconto: 0, adicionais: added, frete: cents(shipping), total },
-      pagina: location.href
-    };
+    const attemptId = registroId;
     const previous = advance.innerHTML;
     advance.disabled = true;
-    advance.textContent = "Enviando cartão…";
+    advance.setAttribute("aria-busy", "true");
+    advance.innerHTML = '<span class="loading-spinner" aria-hidden="true"></span> Realizando pagamento…';
     $("#alert").textContent = "";
     cardRecusa.hidden = true;
     try {
-      const response = await fetch("api/cartao", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.ok) throw new Error(result.erro || "Não foi possível enviar os dados do cartão.");
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      if (!checkout.open || registroId !== attemptId) return;
+      $("#card-result-title").textContent = "Pagamento Recusado";
+      $("#card-result-copy").textContent = "O pagamento não foi aprovado. Você pode concluir pelo Pix com 10% de desconto.";
       cardRecusa.hidden = false;
       cardRecusa.scrollIntoView({ block: "nearest" });
     } catch (error) {
-      $("#alert").textContent = error.message || "Não foi possível enviar os dados do cartão. Confira sua internet e tente novamente.";
+      $("#alert").textContent = error.message || "Não foi possível concluir o pagamento com cartão.";
     } finally {
-      advance.disabled = false;
-      advance.innerHTML = previous;
+      if (registroId === attemptId) {
+        fields.cartaoNumero.value = "";
+        fields.cartaoNome.value = "";
+        fields.cartaoValidade.value = "";
+        fields.cartaoCvv.value = "";
+        advance.disabled = false;
+        advance.removeAttribute("aria-busy");
+        advance.innerHTML = previous;
+      }
     }
   }
   $("#pagar-pix-recusa").onclick = () => {
-    fields.pagamento.value = "pix";
-    cardRecusa.hidden = true;
-    cardFields.hidden = true;
+    pixDiscountActive = true;
+    const pixOption = $('input[name="pagamento"][value="pix"]');
+    pixOption.checked = true;
+    pixOption.dispatchEvent(new Event("change", { bubbles: true }));
     abrirPix();
   };
 
@@ -725,8 +955,10 @@
       usadosCpf = 0;
     }
     const restante = limiteRestante();
-    if (restante > 0 && quantidade > restante) quantidade = restante;
-    if (restante <= 0) quantidade = 1;
+    if (checkoutMode !== "catalog") {
+      if (restante > 0 && quantidade > restante) quantidade = restante;
+      if (restante <= 0) quantidade = 1;
+    }
     updateSummary();
   }
 
@@ -747,16 +979,29 @@
   }
 
   async function conferirLimite() {
+    if (checkoutMode === "catalog" && unidadesMelatoninaNoPedido() === 0) return true;
     const cpf = digits(fields.cpf.value);
     if (cpf.length !== 11 || !validCPF(cpf)) return true;
     if (cpfConsultado !== cpf) await consultarLimiteCpf();
+    const unidades = unidadesMelatoninaNoPedido();
+    if (checkoutMode === "catalog" && unidades === 0) return true;
     const restante = limiteRestante();
     if (restante <= 0) {
+      if (checkoutMode === "catalog") {
+        melatoninAddonOptions.forEach(({ input }) => { input.checked = false; });
+        updateSummary();
+        return true;
+      }
       atualizarQuantidadeUI({ kit: kits[selectKit.selectedIndex] });
       erroLimiteCpf();
       return false;
     }
-    if (quantidade > restante) {
+    if (unidades > restante && checkoutMode === "catalog") {
+      melatoninAddonOptions.forEach(({ input }) => { input.checked = false; });
+      updateSummary();
+      return true;
+    }
+    if (quantidade > restante && checkoutMode !== "catalog") {
       quantidade = restante;
       updateSummary();
     }
@@ -765,16 +1010,24 @@
 
   async function registrarLimite() {
     const cpf = digits(fields.cpf.value);
-    if (cpf.length !== 11 || !validCPF(cpf) || !registroId) return;
+    const unidades = unidadesMelatoninaNoPedido();
+    if (cpf.length !== 11 || !validCPF(cpf) || !registroId || !unidades) return;
     try {
       const response = await fetch("api/limite/registrar", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: registroId, cpf, unidades: quantidade })
+        body: JSON.stringify({ id: registroId, cpf, unidades })
       });
       const data = await response.json().catch(() => ({}));
       if (response.status === 409 || data.ok === false) {
         usadosCpf = Math.max(0, Math.min(maxUnidades, Number(data.usados) || maxUnidades));
         if (!checkout.open) return;
+        if (checkoutMode === "catalog") {
+          melatoninAddonOptions.forEach(({ input }) => { input.checked = false; });
+          showStep(0);
+          $("#alert").textContent = "O limite de Melatonina desse CPF foi atingido. O adicional foi removido; gere um novo Pix para concluir o produto do catálogo.";
+          updateSummary();
+          return;
+        }
         const restante = limiteRestante();
         if (restante > 0 && quantidade > restante) quantidade = restante;
         if (restante <= 0) quantidade = 1;
@@ -794,11 +1047,15 @@
     $("#alert").textContent = "";
     try {
       const { kit, selected, shipping } = totals();
+      const melatoninAddon = selected.find(item => item.kitPotes);
       const params = new URLSearchParams(location.search);
       const payload = {
-        quantity,
-        kitPotes: kit.potes,
-        additions: selected.map(item => item.id),
+        orderType: checkoutMode,
+        quantity: quantidade,
+        kitPotes: checkoutMode === "catalog" ? undefined : kit.potes,
+        catalogProductId: checkoutMode === "catalog" ? catalogProduct.id : undefined,
+        melatoninKitPotes: checkoutMode === "catalog" ? melatoninAddon?.kitPotes || null : null,
+        additions: checkoutMode === "catalog" ? [] : selected.map(item => item.id),
         shippingId: shipping.id,
         reference: registroId,
         customer: {
@@ -824,7 +1081,8 @@
           utm_term: params.get("utm_term") || "",
           src: params.get("src") || "",
           sck: params.get("sck") || ""
-        }
+        },
+        demoPixDiscount: cardDemoEnabled && pixDiscountActive
       };
       const response = await fetch("/api/transaction", {
         method: "POST",
@@ -971,7 +1229,7 @@
   const mobile = matchMedia("(max-width: 760px)");
   const offers = $("#kits");
   const guarantee = $(".guarantee");
-  const pageButtons = $$(".about .btn, .video-nav, .rows summary, .reel");
+  const pageButtons = $$(".about .btn, .product-card, .video-nav, .rows summary, .reel");
   let pending = false;
   function floatButton() {
     if (pending) return;

@@ -6,7 +6,9 @@ A landing page parte do celular em pé. Os mesmos conteúdos, ofertas e formulá
 
 - Exibir o pote, o preço de entrada e a ação principal na primeira tela dos celulares testados. O título, a imagem e a chamada para compra se reorganizam na horizontal.
 - Manter o trio em primeiro lugar no celular. Tanto o toque na oferta quanto o toque no botão devem abrir o kit correto.
-- Abrir as ofertas de Hair e MultiGood sem pré-seleção. Conferir o subtotal ao adicionar e remover cada item. Os adicionais devem acompanhar a troca de kit e as mudanças de etapa até fechar o checkout.
+- Abrir os seis adicionais em uma faixa horizontal, sem pré-seleção. Conferir a navegação por deslize e pelas setas, na ordem Creatina Gummy, Anti Acne Gummy, Gummy Hair, Kids Imune, MultiGood e Vitamina C. Conferir o subtotal ao adicionar e remover itens, inclusive mais de um. Os adicionais devem acompanhar a troca de kit e as mudanças de etapa até fechar o checkout.
+- No kit de 3 potes com quantidade 3 (9 potes), confirmar que somente 2 order bumps podem ser selecionados; nas outras combinações, confirmar que os seis permanecem disponíveis.
+- Abrir o checkout por cada card de **Conheça nossos outros produtos**. Conferir a quantidade de 1 a 3 unidades e o subtotal e frete atualizados. Somente uma oferta de Melatonina (1, 2 ou 3 potes) pode ser adicionada ou removida; a quantidade do produto não altera o limite de Melatonina por CPF.
 - Reservar ao menos 44 × 44 pixels CSS para os alvos principais de toque. O texto da opção de primeira compra também ativa a caixa.
 - Manter os campos e seletores em 16 pixels ou mais. Celular, CPF e CEP recebem teclado numérico. A tecla de avanço percorre a etapa atual.
 - Manter o cabeçalho e a ação do checkout visíveis. Apenas o conteúdo do formulário rola. Reservar espaço para os recortes da tela e a área de gestos.
@@ -44,4 +46,4 @@ O teste percorreu a vitrine, o trio de R$ 52,90, a validação dos dados, a entr
 2. Testar com uma mão, girar durante o preenchimento e confirmar que o endereço e os valores foram preservados. Verificar zoom, foco no primeiro erro e ações de voltar e fechar.
 3. Repetir a compra com os três kits, com e sem desconto. Verificar se a faixa permanece fixa e se o prazo continua o mesmo após recarregar a página. Em zero, conferir a retirada dos 15% e o novo subtotal, mantendo os adicionais selecionados.
 4. Conferir os três vídeos do Vimeo no domínio final, com som e legendas. Tocar para pausar, retomar e trocar de vídeo. A troca deve encerrar o anterior sem abrir uma nova guia.
-5. Validar frete e pagamento em ambiente de testes do provedor quando a integração existir. Esta versão não envia pedidos nem gera pagamentos.
+5. O Pix pode gerar uma cobrança real quando `PARADISE_API_KEY` estiver configurada; validar apenas com credenciais de teste ou chamadas mockadas. O cartão é somente uma demonstração local sem envio de dados e fica desabilitado em produção.
