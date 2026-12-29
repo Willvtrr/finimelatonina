@@ -27,8 +27,8 @@
     const result = {};
     let totalLength = 0;
     for (const key of trackingKeys) {
-      const value = String(params.get(key) || stored[key] || "").slice(0, 64);
-      if (!value || totalLength + value.length > 900) continue;
+      const value = String(params.get(key) || stored[key] || "").slice(0, 32);
+      if (!value || totalLength + value.length > 256) continue;
       result[key] = value;
       totalLength += value.length;
     }
