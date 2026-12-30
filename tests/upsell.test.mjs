@@ -40,7 +40,7 @@ function ambiente(t, status = "approved") {
   return { DB, PARADISE_API_KEY: "paradise-ficticia", PARADISE_API_URL: "https://paradise.invalid/api/v1/transaction", RASTROCODE_API_KEY: "rastro-ficticia" };
 }
 function simular(t, { status = "pending", criar, consultar, rastro } = {}) {
-  const chamadas = { criar: [], consultar: [], rastro: [] };
+  const chamadas = { criar: [], consultar: [], queries: [], rastro: [] };
   t.mock.method(globalThis, "fetch", async (url, init = {}) => {
     const u = new URL(url);
     if (u.hostname === "paradise.invalid") {
@@ -48,12 +48,16 @@ function simular(t, { status = "pending", criar, consultar, rastro } = {}) {
       if (init.method === "POST") {
         const body = JSON.parse(init.body);
         chamadas.criar.push(body);
-        return criar ? criar(body) : Response.json({ status: "success", transaction_id: "transacao-upsell", qr_code: "000201-PIX-TESTE" });
+        return criar ? criar(body) : Response.json({ status: "success", transaction_id: "transacao-upsell-" + chamadas.criar.length, qr_code: "000201-PIX-TESTE" });
       }
       assert.equal(u.pathname, "/api/v1/query");
-      assert.equal(u.searchParams.get("action"), "list_transactions");
-      chamadas.consultar.push(u.searchParams.get("external_id"));
-      return consultar ? consultar(u) : Response.json({ transaction: { status: typeof status === "function" ? status() : status } });
+      const porId = u.searchParams.get("action") === "get_transaction";
+      assert.ok(porId || u.searchParams.get("action") === "list_transactions");
+      chamadas.consultar.push(u.searchParams.get(porId ? "id" : "external_id"));
+      chamadas.queries.push(u);
+      if (consultar) return consultar(u);
+      const transaction = { id: porId ? u.searchParams.get("id") : "transacao-consultada", status: typeof status === "function" ? status() : status };
+      return Response.json(porId ? transaction : { transaction });
     }
     assert.equal(u.hostname, "app.rastrocode.site", "Mock impede destinos inesperados");
     chamadas.rastro.push({ url: u, init, body: JSON.parse(init.body) });
@@ -132,7 +136,8 @@ test("upsell: POST reaproveita somente snapshot, cobra preço do servidor sem fr
     const prazo = Date.parse(r.body.expiraEm);
     assert.ok(prazo >= antes + 420000 && prazo <= Date.now() + 420000);
     const envio = chamadas.criar.at(-1);
-    assert.deepEqual(envio.customer, snapshot.customer);
+    assert.deepEqual({ ...envio.customer, email: snapshot.customer.email }, snapshot.customer);
+    assert.match(envio.customer.email, /^cliente\+up[0-9a-f]{32}@example\.invalid$/);
     assert.deepEqual(envio.address, snapshot.address);
     assert.equal(envio.amount, produto.preco);
     assert.equal(envio.reference, r.body.reference);
@@ -144,7 +149,7 @@ test("upsell: POST reaproveita somente snapshot, cobra preço do servidor sem fr
     assert.equal(linha.pedido_origem, "original-pago");
     assert.equal(linha.total, produto.preco);
     assert.equal(linha.nome_produto, produto.nome);
-    assert.equal(linha.paradise_transaction_id, "transacao-upsell");
+    assert.equal(linha.paradise_transaction_id, "transacao-upsell-" + chamadas.criar.length);
     assert.equal(linha.status_pix, "pending");
     assert.deepEqual(JSON.parse(linha.payload_rastro), {
       customer: snapshot.customer, address: snapshot.address,
@@ -160,6 +165,80 @@ test("upsell: POST reaproveita somente snapshot, cobra preço do servidor sem fr
   const nova = await criar(env);
   assert.equal(env.DB.quantidade(), 4);
   assert.notEqual(nova.body.reference, chamadas.criar[0].reference);
+});
+
+test("upsell: e-mail + valor iguais geram cobranças independentes e só Paradise recebe aliases", async t => {
+  const env = ambiente(t);
+  const original = env.DB.linha("original-pago", "pedidos_pix");
+  const cobrancas = new Map();
+  const chamadas = simular(t, { status: "approved", criar: body => {
+    // Reproduz a deduplicação real: reference/description diferentes não bastam.
+    const chave = body.customer.email + ":" + body.amount;
+    if (!cobrancas.has(chave)) cobrancas.set(chave, {
+      status: "success", transaction_id: "PAR-" + (cobrancas.size + 1),
+      id: body.reference, qr_code: "PIX-" + (cobrancas.size + 1)
+    });
+    return Response.json(cobrancas.get(chave));
+  } });
+  const respostas = await Promise.all([criar(env, "anti-acne"), criar(env, "hair")]);
+  respostas.push(await criar(env, "hair")); // Nova tentativa do mesmo produto.
+  assert.ok(respostas.every(r => r.status === 200));
+  assert.equal(new Set(respostas.map(r => r.body.qrCode)).size, 3);
+  const aliases = chamadas.criar.map(c => c.customer.email);
+  assert.equal(new Set(aliases).size, 3);
+  assert.ok(chamadas.criar.every(c => c.amount === 2745));
+  for (const [i, r] of respostas.entries()) {
+    assert.match(aliases[i], /^cliente\+up[0-9a-f]{32}@example\.invalid$/);
+    assert.notEqual(aliases[i], snapshot.customer.email);
+    const linha = env.DB.linha(r.body.reference);
+    assert.equal(linha.cliente_email, snapshot.customer.email);
+    assert.deepEqual(JSON.parse(linha.payload_rastro).customer, snapshot.customer);
+    assert.ok(!JSON.stringify(r.body).includes(aliases[i]));
+    const consulta = await status(env, r.body.reference);
+    assert.equal(consulta.body.approved, true);
+    assert.deepEqual(chamadas.rastro.at(-1).body.customer, snapshot.customer);
+    assert.ok(!JSON.stringify(consulta.body).includes(aliases[i]));
+  }
+  assert.equal(env.DB.quantidade(), 3);
+  assert.equal(chamadas.rastro.length, 3);
+  assert.deepEqual(env.DB.linha("original-pago", "pedidos_pix"), original);
+});
+
+test("upsell: alias limita tamanho, preserva domínio e mantém e-mail sem @ válido", async t => {
+  const env = ambiente(t);
+  const chamadas = simular(t);
+  const longo = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(55) + ".com";
+  for (const email of ["cliente+compras@example.invalid", "a".repeat(28) + ".restante@example.invalid", longo,
+    "sem-arroba", "@dominio.invalid", "cliente@", "cliente@@dominio.invalid", "cliente nome@dominio.invalid"]) {
+    const original = { ...snapshot, customer: { ...snapshot.customer, email } };
+    env.DB.sqlite.prepare("UPDATE pedidos_pix SET payload_rastro = ?, cliente_email = ?").run(JSON.stringify(original), email);
+    const r = await criar(env);
+    assert.equal(r.status, 200);
+    const alias = chamadas.criar.at(-1).customer.email;
+    if (/^[^\s@]+@[^\s@]+$/.test(email)) {
+      assert.match(alias, /^[^\s@]+\+up[0-9a-f]{32}@[^\s@]+$/);
+      assert.equal(alias.split("@")[1], email.split("@")[1]);
+      assert.ok(alias.length <= 254);
+      assert.ok(alias.split("@")[0].length <= 64);
+      assert.ok(!alias.includes(".+up"));
+    } else assert.equal(alias, email);
+    assert.equal(env.DB.linha(r.body.reference).cliente_email, email);
+    assert.equal(JSON.parse(env.DB.linha(r.body.reference).payload_rastro).customer.email, email);
+  }
+});
+
+test("upsell: nova tentativa após falha da Paradise usa outro alias", async t => {
+  const env = ambiente(t);
+  let falhar = true;
+  const chamadas = simular(t, { criar: () => {
+    if (falhar) throw new Error("Falha após receber a cobrança");
+    return Response.json({ status: "success", transaction_id: "PAR-nova", qr_code: "PIX-novo" });
+  } });
+  assert.equal((await criar(env)).status, 502);
+  falhar = false;
+  assert.equal((await criar(env)).status, 200);
+  assert.notEqual(chamadas.criar[0].customer.email, chamadas.criar[1].customer.email);
+  assert.equal(env.DB.quantidade(), 1);
 });
 
 test("upsell: POST valida método, content-type, JSON, referência e produto antes da rede", async t => {
@@ -201,7 +280,9 @@ test("upsell: falhas de criação Paradise propagam status e não gravam lixo", 
   for (const [resposta, esperado] of [
     [Response.json({ erro: "Cobrança recusada" }, { status: 422 }), 422],
     [new Response("indisponível", { status: 503 }), 503], [new Response("não JSON"), 502],
-    [Response.json([]), 502], [Response.json({ status: "success" }), 502], [null, 502]
+    [Response.json([]), 502], [Response.json({ status: "success" }), 502],
+    ...[undefined, "", " ", {}, []].map(transaction_id => [Response.json({ status: "success", transaction_id, qr_code: "PIX-sem-ID" }), 502]),
+    [null, 502]
   ]) {
     simular(t, { criar: () => { if (!resposta) throw new Error("rede privada"); return resposta.clone(); } });
     const r = await criar(env);
@@ -212,9 +293,106 @@ test("upsell: falhas de criação Paradise propagam status e não gravam lixo", 
   }
 });
 
+test("upsell: rejeita a mesma cobrança Paradise para produtos distintos, inclusive em paralelo", async t => {
+  const env = ambiente(t);
+  simular(t, { criar: () => Response.json({ status: "success", transaction_id: "pix-reutilizado", qr_code: "000201-PIX-REUTILIZADO" }) });
+  const respostas = await Promise.all([criar(env, "anti-acne"), criar(env, "hair")]);
+  assert.deepEqual(respostas.map(r => r.status).sort(), [200, 502]);
+  const recusada = respostas.find(r => r.status === 502);
+  assert.equal(recusada.body.ok, false);
+  assert.match(recusada.body.erro, /já vinculad/);
+  assert.equal(recusada.body.qrCode, undefined);
+  assert.equal(env.DB.quantidade(), 1);
+  assert.equal((await criar(env, "creatina")).status, 502);
+  assert.equal(env.DB.quantidade(), 1);
+});
+
+test("upsell: não reaproveita cobrança Paradise já vinculada ao pedido original", async t => {
+  const env = ambiente(t);
+  env.DB.sqlite.prepare("UPDATE pedidos_pix SET paradise_transaction_id = ? WHERE reference = ?").run("pix-original", "original-pago");
+  simular(t, { criar: () => Response.json({ status: "success", transaction_id: "pix-original", qr_code: "000201-PIX-ORIGINAL" }) });
+  const r = await criar(env);
+  assert.equal(r.status, 502);
+  assert.equal(r.body.ok, false);
+  assert.equal(r.body.qrCode, undefined);
+  assert.equal(env.DB.quantidade(), 0);
+  assert.equal(env.DB.linha("original-pago", "pedidos_pix").status_pix, "approved");
+});
+
+test("upsell: get_transaction vazio ou inválido retorna 502 sem alterar pagamento ou entrega", async t => {
+  const env = ambiente(t);
+  simular(t);
+  const r = await criar(env, "hair");
+  const antes = env.DB.linha(r.body.reference);
+  for (const resposta of [null, [], {}, { transaction: null }, { transaction: {} },
+    { status: " ", id: "pix" }, { status: "pending" }, { status: "approved", id: " " },
+    { status: "approved", id: false }, { status: "approved", id: {} }, { status: 1, id: "pix" },
+    { status: "approved", transaction_id: "pix" }, [{ status: "approved", id: "pix" }]]) {
+    const chamadas = simular(t, { consultar: () => Response.json(resposta) });
+    const consulta = await status(env, r.body.reference);
+    assert.equal(consulta.status, 502);
+    assert.equal(consulta.body.ok, false);
+    assert.equal(consulta.body.status, undefined);
+    assert.deepEqual(env.DB.linha(r.body.reference), antes);
+    assert.equal(chamadas.queries[0].searchParams.get("action"), "get_transaction");
+    assert.equal(chamadas.rastro.length, 0);
+  }
+  simular(t, { status: "approved" });
+  assert.equal((await status(env, r.body.reference)).body.approved, true);
+});
+
+test("upsell: consulta ID salvo e codificado mesmo quando list_transactions por reference está vazio", async t => {
+  const env = ambiente(t);
+  const transactionId = "PAR-id/+?=& teste";
+  const chamadas = simular(t, {
+    criar: () => Response.json({ status: "success", transaction_id: transactionId, qr_code: "PIX-ID" }),
+    consultar: u => {
+      if (u.searchParams.get("action") === "list_transactions") return Response.json([]);
+      assert.equal(u.searchParams.get("id"), transactionId);
+      assert.equal(u.searchParams.has("external_id"), false);
+      return Response.json({ id: transactionId, external_id: "reference-anterior-da-Paradise", status: " APPROVED " });
+    }
+  });
+  const r = await criar(env);
+  assert.equal(r.status, 200);
+  assert.equal(env.DB.linha(r.body.reference).paradise_transaction_id, transactionId);
+  const consulta = await status(env, r.body.reference);
+  assert.equal(consulta.status, 200);
+  assert.equal(consulta.body.reference, r.body.reference);
+  assert.equal(consulta.body.approved, true);
+  assert.equal(chamadas.queries[0].search, "?action=get_transaction&id=" + encodeURIComponent(transactionId));
+  assert.equal(chamadas.rastro.length, 1);
+  assert.equal(chamadas.rastro[0].body.transaction_id, r.body.reference);
+  await status(env, r.body.reference);
+  assert.equal(chamadas.queries.length, 1);
+  assert.equal(chamadas.rastro.length, 1);
+});
+
+test("upsell: pedido legado sem ID salvo retorna 502 sem consultar por reference", async t => {
+  const env = ambiente(t);
+  const chamadas = simular(t);
+  const r = await criar(env);
+  for (const id of [null, "", " "]) {
+    env.DB.sqlite.prepare("UPDATE pedidos_upsell SET paradise_transaction_id = ?").run(id);
+    assert.equal((await status(env, r.body.reference)).status, 502);
+  }
+  assert.equal(chamadas.consultar.length, 0);
+  assert.equal(chamadas.rastro.length, 0);
+});
+
+test("upsell: consulta por reference do pedido original mantém validação de resposta vazia", async t => {
+  const env = ambiente(t, "pending");
+  const chamadas = simular(t, { consultar: () => Response.json([]) });
+  assert.equal((await criar(env)).status, 502);
+  assert.equal(chamadas.queries[0].searchParams.get("action"), "list_transactions");
+  assert.equal(chamadas.queries[0].searchParams.get("external_id"), "original-pago");
+  assert.equal(chamadas.criar.length, 0);
+  assert.equal(env.DB.linha("original-pago", "pedidos_pix").status_pix, "pending");
+});
+
 test("upsell: aceita QR em imagem e recusa snapshot/tabela indisponíveis antes de cobrar", async t => {
   const env = ambiente(t);
-  const chamadas = simular(t, { criar: () => Response.json({ status: "success", qr_code_base64: "imagem-ficticia" }) });
+  const chamadas = simular(t, { criar: () => Response.json({ status: "success", transaction_id: "PAR-imagem", qr_code_base64: "imagem-ficticia" }) });
   const r = await criar(env);
   assert.equal(r.status, 200);
   assert.equal(r.body.qrCodeBase64, "imagem-ficticia");
@@ -333,8 +511,8 @@ test("upsell: consulta pendente atrasada não desfaz aprovação concorrente", a
   const liberar = Promise.withResolvers();
   let n = 0;
   const chamadas = simular(t, { consultar: async () => {
-    if (++n === 1) { entrou.resolve(); await liberar.promise; return Response.json({ status: "pending" }); }
-    return Response.json({ status: "approved" });
+    if (++n === 1) { entrou.resolve(); await liberar.promise; return Response.json({ status: "pending", id: "transacao-upsell-1" }); }
+    return Response.json({ status: "approved", id: "transacao-upsell-1" });
   } });
   const r = await criar(env);
   const lenta = status(env, r.body.reference);
@@ -405,6 +583,8 @@ test("upsell: proxies rejeitam métodos, JSON inválido e tratam erro de rede", 
 });
 
 test("upsell: textos essenciais, QR local, acessibilidade e preservação da confirmação original", async () => {
+  assert.ok(html.includes("Seu pedido já está em separação."));
+  assert.ok(!html.includes("preparado com carinho"));
   for (const texto of ["código de rastreio será enviado por e-mail", "caixa de entrada", "spam", "lixeira", "Oferta relâmpago exclusiva", "Somente Pix", "50% OFF", "10 minutos", "7 minutos", "10:00", "07:00", "será enviado junto com o seu pedido", "api/pedidos/confirmar", "api/upsell/pix", "api/upsell/status", "navigator.clipboard.writeText", 'document.execCommand("copy")', "sessionStorage", "prefers-reduced-motion", "font-variant-numeric:tabular-nums", "aria-pressed", "focus-visible"]) assert.ok(html.includes(texto), texto);
   assert.equal((html.match(/<button[^>]*data-produto=/g) || []).length, 3);
   assert.ok(html.includes('<script src="vendor/qrcode.min.js"></script>'));
@@ -649,6 +829,30 @@ test("upsell UI: falhas de rede liberam cards e polling recupera de 502", async 
   erroGet = false;
   await n.tick(4000);
   assert.equal(n.elementos["pix-status"].textContent, "Aguardando pagamento…");
+});
+
+test("upsell UI + API: get_transaction inválido gera 502 e o polling seguinte confirma sem duplicar entrega", async t => {
+  const env = ambiente(t);
+  let invalido = true;
+  const chamadas = simular(t, { consultar: u => Response.json(invalido
+    ? { id: u.searchParams.get("id"), status: "" }
+    : { id: u.searchParams.get("id"), status: "approved" }) });
+  const n = navegador({ onFetch: (url, init) => worker.fetch(new Request(new URL(url, "https://loja.invalid/"), init), env, {}) });
+  await n.click("hair");
+  const reference = n.estado().cobrancas.hair.reference;
+  assert.match(n.elementos["pix-status"].textContent, /Tentaremos novamente/);
+  assert.equal(env.DB.linha(reference).status_pix, "pending");
+  assert.equal(env.DB.linha(reference).pago_em, null);
+  assert.equal(chamadas.rastro.length, 0);
+  invalido = false;
+  await n.tick(4000);
+  assert.equal(n.elementos["pix-titulo"].textContent, "Compra confirmada!");
+  assert.equal(env.DB.linha(reference).status_pix, "approved");
+  assert.equal(chamadas.consultar.length, 2);
+  assert.ok(chamadas.queries.every(u => u.searchParams.get("action") === "get_transaction"));
+  await n.tick(10000);
+  assert.equal(chamadas.rastro.length, 1);
+  assert.equal(chamadas.consultar.length, 2);
 });
 
 test("upsell UI: timeout e conexão exibem mensagens distintas e permitem tentar novamente", async () => {

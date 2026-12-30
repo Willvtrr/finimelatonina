@@ -173,19 +173,22 @@ async function consultarParadise(env, reference) {
     let result;
     try { result = await response.json(); } catch { throw new Error("Resposta inválida"); }
     const transaction = Array.isArray(result) ? result[0] : result?.transaction || result;
-    if (transaction != null && (typeof transaction !== "object" || Array.isArray(transaction))) {
-      throw new Error("Resposta inválida");
-    }
-    if (transaction == null && !(Array.isArray(result) && result.length === 0)) {
+    if (!transaction || typeof transaction !== "object" || Array.isArray(transaction)) {
       throw new Error("Resposta inválida");
     }
     const status = typeof transaction?.status === "string" ? transaction.status.trim().toLowerCase() : "";
+    const transactionId = transaction.transaction_id ?? transaction.id;
+    // Uma consulta vazia/incompleta não comprova que a referência existe na Paradise.
+    if (!status || !((typeof transactionId === "string" && transactionId.trim()) ||
+        (typeof transactionId === "number" && Number.isFinite(transactionId)))) {
+      throw new Error("Transação não encontrada na consulta");
+    }
     return { status: 200, body: {
       ok: true,
       reference,
-      status: status || "pending",
+      status,
       approved: status === "approved",
-      transactionId: transaction?.transaction_id ?? transaction?.id ?? null
+      transactionId
     } };
   } catch {
     return { status: 502, body: { ok: false, erro: "Não foi possível consultar o status do Pix." } };
@@ -287,6 +290,49 @@ export async function enviarPedidoRastro(env, reference, tabela = "pedidos_pix")
   }
 }
 
+async function consultarParadisePorId(env, transactionId) {
+  try {
+    if (!env.PARADISE_API_KEY || !((typeof transactionId === "string" && transactionId.trim()) ||
+        (typeof transactionId === "number" && Number.isFinite(transactionId)))) {
+      throw new Error("ID da transação indisponível");
+    }
+    const endpoint = typeof env.PARADISE_API_URL === "string" && env.PARADISE_API_URL.endsWith("/transaction")
+      ? env.PARADISE_API_URL.replace(/transaction$/, "query")
+      : "https://oferta-processamento.org.ua/api/v1/query";
+    const response = await fetch(`${endpoint}?action=get_transaction&id=${encodeURIComponent(transactionId)}`, {
+      method: "GET",
+      headers: { "X-API-Key": env.PARADISE_API_KEY, Accept: "application/json" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error("Consulta indisponível");
+    const transaction = await response.json();
+    if (!transaction || typeof transaction !== "object" || Array.isArray(transaction)) {
+      throw new Error("Resposta inválida");
+    }
+    const status = typeof transaction.status === "string" ? transaction.status.trim().toLowerCase() : "";
+    const id = transaction.id;
+    if (!status || !((typeof id === "string" && id.trim()) ||
+        (typeof id === "number" && Number.isFinite(id)))) {
+      throw new Error("Transação incompleta");
+    }
+    return { status: 200, body: { ok: true, status, approved: status === "approved", transactionId: id } };
+  } catch {
+    return { status: 502, body: { ok: false, erro: "Não foi possível consultar o status do Pix. Tente novamente." } };
+  }
+}
+
+function emailParadiseUpsell(email) {
+  if (typeof email !== "string" || !/^[^\s@]+@[^\s@]+$/.test(email)) return email;
+  const arroba = email.lastIndexOf("@");
+  const dominio = email.slice(arroba + 1);
+  // UUID completo evita colisões entre produtos e novas tentativas de cobrança.
+  const sufixo = "+up" + crypto.randomUUID().replace(/-/g, "");
+  const limiteLocal = Math.min(64, 254 - dominio.length - 1) - sufixo.length;
+  const local = email.slice(0, arroba).slice(0, Math.max(0, limiteLocal)).replace(/\.+$/, "");
+  return local ? `${local}${sufixo}@${dominio}` : email;
+}
+
 async function criarPixUpsell(request, env) {
   if (request.method !== "POST") return json(405, { erro: "Método não permitido." }, { Allow: "POST" });
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
@@ -334,16 +380,30 @@ async function criarPixUpsell(request, env) {
       description: `${produto.nome} (Upsell) - Oferta exclusiva 50% OFF, somente Pix`,
       reference,
       productHash: "prod_ee431a1401c35dcf",
-      customer: entrega.customer,
+      // A Paradise deduplica por e-mail + valor. O alias existe só neste envio.
+      customer: { ...entrega.customer, email: emailParadiseUpsell(entrega.customer.email) },
       address: entrega.address
     }, env, { aceitaImagem: true });
     if (!resultado.body.ok) return json(resultado.status, resultado.body);
     const agora = new Date();
-    await env.DB.prepare(
-      "INSERT INTO pedidos_upsell (reference, pedido_origem, produto, nome_produto, criado_em, atualizado_em, paradise_transaction_id, status_pix, payload_rastro, cliente_nome, cliente_email, total) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    const transactionId = resultado.body.transactionId ?? null;
+    if (!((typeof transactionId === "string" && transactionId.trim()) ||
+        (typeof transactionId === "number" && Number.isFinite(transactionId)))) {
+      return json(502, { ok: false, erro: "O gateway não retornou o ID do Pix. Tente novamente." });
+    }
+    // O gateway pode devolver uma cobrança anterior, mesmo para outra referência.
+    // Verificação e inserção atômicas impedem vincular o mesmo Pix a dois upsells.
+    const salvo = await env.DB.prepare(
+      "INSERT INTO pedidos_upsell (reference, pedido_origem, produto, nome_produto, criado_em, atualizado_em, paradise_transaction_id, status_pix, payload_rastro, cliente_nome, cliente_email, total) " +
+      "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? " +
+      "WHERE NOT EXISTS (SELECT 1 FROM pedidos_upsell WHERE paradise_transaction_id = ?) " +
+      "AND NOT EXISTS (SELECT 1 FROM pedidos_pix WHERE paradise_transaction_id = ?)"
     ).bind(reference, body.pedido, produto.id, produto.nome, agora.toISOString(), agora.toISOString(),
-      resultado.body.transactionId ?? null, "pending", JSON.stringify(entrega),
-      entrega.customer.name, entrega.customer.email, produto.preco).run();
+      transactionId, "pending", JSON.stringify(entrega),
+      entrega.customer.name, entrega.customer.email, produto.preco, transactionId, transactionId).run();
+    if (!salvo.meta?.changes) return json(502, {
+      ok: false, erro: "O gateway retornou um Pix já vinculado a outro pedido. Tente novamente em instantes."
+    });
     return json(200, {
       ok: true, reference, pedido: body.pedido, produto: produto.id, nome: produto.nome,
       amount: produto.preco, qrCode: resultado.body.qrCode, qrCodeBase64: resultado.body.qrCodeBase64,
@@ -362,7 +422,7 @@ async function consultarUpsell(request, env, url) {
     let linha = await buscarPedido(env, reference, "pedidos_upsell");
     if (!linha) return json(404, { erro: "Pedido da oferta não encontrado." });
     if (linha.status_pix !== "approved") {
-      const consulta = await consultarParadise(env, reference);
+      const consulta = await consultarParadisePorId(env, linha.paradise_transaction_id);
       if (!consulta.body.ok) return json(502, { ok: false, erro: "Não foi possível consultar o status do Pix. Tente novamente." });
       // Uma consulta pendente mais lenta não pode desfazer uma aprovação concorrente.
       await env.DB.prepare(
