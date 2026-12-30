@@ -3,6 +3,17 @@
   "main": "./src/index.js",
   "compatibility_date": "2026-12-16",
   "keep_vars": true,
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "gummymelatonina.com",
+      "custom_domain": true
+    },
+    {
+      "pattern": "www.gummymelatonina.com",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "./Melatonina-Gummy/SITE",
     "binding": "ASSETS",
