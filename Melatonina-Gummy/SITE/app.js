@@ -926,6 +926,21 @@
       bairro: fields.bairro.value.trim(),
       cidade: fields.cidade.value.trim()
     };
+    const itens = checkoutMode === "catalog"
+      ? [
+          { nome: catalogProduct.nome, quantidade, valorUnitario: info.kitUnit, valorTotal: info.kitTotal },
+          ...info.selected.map(p => {
+            const valor = Math.round(p.preco * 100);
+            return { nome: p.nome, quantidade: 1, valorUnitario: valor, valorTotal: valor };
+          })
+        ]
+      : [
+          { nome: "Melatonina Gummy", detalhe: "Kit " + info.kit.potes + (info.kit.potes === 1 ? " pote" : " potes"), quantidade, valorUnitario: info.kitUnit, valorTotal: info.kitTotal },
+          ...info.selected.map(p => {
+            const valor = Math.round(p.preco * 100);
+            return { nome: p.nome, quantidade: 1, valorUnitario: valor, valorTotal: valor };
+          })
+        ];
     const pedido = checkoutMode === "catalog"
       ? {
           tipo: "catalog",
@@ -934,7 +949,8 @@
           qtd: quantidade,
           adicionais: info.selected.map(p => "Melatonina Gummy " + p.potes + (p.potes === 1 ? " pote" : " potes")),
           frete: info.shipping.id,
-          descontoPix: pixDiscountActive
+          descontoPix: pixDiscountActive,
+          itens
         }
       : {
           tipo: "melatonin",
@@ -942,7 +958,8 @@
           qtd: quantidade,
           adicionais: info.selected.map(p => p.id),
           frete: info.shipping.id,
-          descontoPix: pixDiscountActive
+          descontoPix: pixDiscountActive,
+          itens
         };
     const totais = {
       kit: info.kitTotal,

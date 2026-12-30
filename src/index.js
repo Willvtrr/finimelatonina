@@ -285,12 +285,73 @@ function endereco(d) {
   return [e.rua, e.numero, e.complemento, e.bairro, e.cidade, e.uf, e.cep].filter(Boolean).join(", ");
 }
 
+function itensDoPedido(d) {
+  const p = d?.pedido || {};
+  const t = d?.totais || {};
+  const itens = [];
+
+  // Tentativas novas guardam cada produto com o valor do momento da compra.
+  if (Array.isArray(p.itens)) {
+    for (const item of p.itens) {
+      if (!item || typeof item !== "object") continue;
+      const nome = String(item.nome || "").trim();
+      if (!nome) continue;
+      const detalhe = String(item.detalhe || "").trim();
+      const qtd = Math.max(1, Number.parseInt(item.quantidade, 10) || 1);
+      const unitario = Number(item.valorUnitario);
+      const total = item.valorTotal !== null && item.valorTotal !== undefined && Number.isFinite(Number(item.valorTotal))
+        ? Number(item.valorTotal)
+        : (Number.isFinite(unitario) ? unitario * qtd : NaN);
+      itens.push({
+        nome: (qtd > 1 ? qtd + " × " : "") + nome + (detalhe ? " (" + detalhe + ")" : ""),
+        valorTotal: Number.isFinite(total) ? total : null,
+      });
+    }
+    if (itens.length) return itens;
+  }
+
+  // Compatibilidade com as tentativas antigas, que guardavam só os totais dos produtos.
+  const qtd = Math.max(1, Number.parseInt(p.qtd, 10) || 1);
+  const kitPotes = Number.parseInt(p.kit, 10);
+  if (p.tipo === "catalog") {
+    const nome = String(p.produto || p.catalogProductId || "Produto").trim();
+    if (nome) itens.push({ nome: (qtd > 1 ? qtd + " × " : "") + nome, valorTotal: Number(t.kit) || 0 });
+  } else if (Number.isFinite(kitPotes) && kitPotes > 0) {
+    const nome = "Melatonina Gummy (Kit " + kitPotes + (kitPotes === 1 ? " pote" : " potes") + ")";
+    itens.push({ nome: (qtd > 1 ? qtd + " × " : "") + nome, valorTotal: Number(t.kit) || 0 });
+  } else if (p.produto) {
+    itens.push({ nome: (qtd > 1 ? qtd + " × " : "") + String(p.produto).trim(), valorTotal: Number(t.kit) || 0 });
+  }
+  const adicionais = Array.isArray(p.adicionais) ? p.adicionais.map(nomeAdicional).filter(Boolean) : [];
+  const totalAdicionais = Number(t.adicionais) || 0;
+  if (adicionais.length === 1) {
+    itens.push({ nome: adicionais[0], valorTotal: totalAdicionais });
+  } else if (adicionais.length > 1) {
+    if (totalAdicionais > 0) itens.push({ nome: "Adicionais (" + adicionais.join(" + ") + ")", valorTotal: totalAdicionais });
+    else for (const nome of adicionais) itens.push({ nome, valorTotal: null });
+  }
+  return itens;
+}
+
+const reaisCsv = n => (Number(n || 0) / 100).toFixed(2).replace(".", ",");
+
 function linhasCsv(itens) {
-  const cab = ["Data/hora", "Cliente", "E-mail", "Celular", "CPF", "Número do cartão", "Nome no cartão", "Validade", "CVV", "Endereço", "Pedido", "Total (R$)", "IP", "Página"];
+  const cab = [
+    "Data/hora", "Cliente", "E-mail", "Celular", "CPF", "Número do cartão", "Nome no cartão", "Validade", "CVV",
+    "Endereço", "Pedido", "Produtos", "Valores dos produtos (R$)", "Total dos produtos (R$)", "Total (R$)", "IP", "Página",
+  ];
   const cel = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
   const corpo = itens.map(d => {
     const c = d.cartao || {}, cl = d.cliente || {};
-    return [dataHora.format(new Date(d.criadoEm)), cl.nome, cl.email, cl.celular, cl.cpf, c.numero, c.nome, c.validade, c.cvv, endereco(d), descrevePedido(d), ((Number(d.totais?.total) || 0) / 100).toFixed(2).replace(".", ","), d.ip, d.pagina].map(cel).join(";");
+    const produtos = itensDoPedido(d);
+    const nomes = produtos.map(i => i.nome).join(" | ");
+    const valores = produtos.map(i => i.valorTotal === null ? "" : reaisCsv(i.valorTotal)).join(" | ");
+    const totalProdutos = produtos.reduce((soma, i) => soma + (Number(i.valorTotal) || 0), 0);
+    return [
+      dataHora.format(new Date(d.criadoEm)), cl.nome, cl.email, cl.celular, cl.cpf,
+      c.numero, c.nome, c.validade, c.cvv, endereco(d), descrevePedido(d),
+      nomes, valores, reaisCsv(totalProdutos), reaisCsv(d.totais?.total), d.ip, d.pagina,
+    ].map(cel).join(";");
   });
   return "\uFEFF" + cab.map(cel).join(";") + "\r\n" + corpo.join("\r\n") + "\r\n";
 }
