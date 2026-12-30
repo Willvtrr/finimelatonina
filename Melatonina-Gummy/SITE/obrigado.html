@@ -122,17 +122,17 @@
       </div>
       <p class="oferta-intro">Mais cuidado na mesma entrega, pela metade do preço. Toque no produto para gerar seu Pix, sem preencher seus dados novamente.</p>
       <div class="produtos">
-        <button type="button" class="produto" data-produto="creatina" data-preco-cheio="5990" data-preco="2995" aria-pressed="false" aria-describedby="oferta-condicoes">
+        <button type="button" class="produto" data-produto="creatina" data-preco-cheio="6990" data-preco="3495" aria-pressed="false" aria-describedby="oferta-condicoes">
           <img src="assets/Pote%20de%20Gominhas%20de%20Creatina%20Fini.png" width="150" height="150" alt="" loading="lazy">
-          <span class="produto-info"><span class="produto-nome">Creatina Gummy</span><span class="precos"><del>R$ 59,90</del><strong>R$ 29,95</strong></span><span class="produto-off">50% OFF</span><span class="produto-acao">Gerar Pix</span></span>
+          <span class="produto-info"><span class="produto-nome">Creatina Gummy</span><span class="precos"><del>R$ 69,90</del><strong>R$ 34,95</strong></span><span class="produto-off">50% OFF</span><span class="produto-acao">Gerar Pix</span></span>
         </button>
-        <button type="button" class="produto" data-produto="anti-acne" data-preco-cheio="3490" data-preco="1745" aria-pressed="false" aria-describedby="oferta-condicoes">
+        <button type="button" class="produto" data-produto="anti-acne" data-preco-cheio="5490" data-preco="2745" aria-pressed="false" aria-describedby="oferta-condicoes">
           <img src="assets/ChatGPT%20Image%2016%20de%20out.%20de%202026,%2012_43_55.png" width="150" height="150" alt="" loading="lazy">
-          <span class="produto-info"><span class="produto-nome">Anti Acne Gummy</span><span class="precos"><del>R$ 34,90</del><strong>R$ 17,45</strong></span><span class="produto-off">50% OFF</span><span class="produto-acao">Gerar Pix</span></span>
+          <span class="produto-info"><span class="produto-nome">Anti Acne Gummy</span><span class="precos"><del>R$ 54,90</del><strong>R$ 27,45</strong></span><span class="produto-off">50% OFF</span><span class="produto-acao">Gerar Pix</span></span>
         </button>
-        <button type="button" class="produto" data-produto="hair" data-preco-cheio="3790" data-preco="1895" aria-pressed="false" aria-describedby="oferta-condicoes">
+        <button type="button" class="produto" data-produto="hair" data-preco-cheio="5490" data-preco="2745" aria-pressed="false" aria-describedby="oferta-condicoes">
           <img src="assets/MOCKUP_DR_GOOD_HAIR_60UN_FRENTE_1000x1000.jpg" width="150" height="150" alt="" loading="lazy">
-          <span class="produto-info"><span class="produto-nome">Gummy Hair</span><span class="precos"><del>R$ 37,90</del><strong>R$ 18,95</strong></span><span class="produto-off">50% OFF</span><span class="produto-acao">Gerar Pix</span></span>
+          <span class="produto-info"><span class="produto-nome">Gummy Hair</span><span class="precos"><del>R$ 54,90</del><strong>R$ 27,45</strong></span><span class="produto-off">50% OFF</span><span class="produto-acao">Gerar Pix</span></span>
         </button>
       </div>
       <p class="instrucao oferta-intro" id="oferta-condicoes">Oferta válida por 10 minutos, somente para Pix. Cada Pix gerado tem 7 minutos para pagamento. Sem frete adicional.</p>
@@ -426,7 +426,7 @@
         try {
           const resposta = await fetch("api/upsell/pix", {
             method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify({ pedido, produto: id }), cache: "no-store", signal: AbortSignal.timeout(20000)
+            body: JSON.stringify({ pedido, produto: id }), cache: "no-store", signal: AbortSignal.timeout(65000)
           });
           const resultado = await resposta.json();
           if (!resposta.ok || !resultado.ok) {
@@ -464,7 +464,9 @@
           gerando = false;
           if (!saiu) { mostrarPix(true); void consultar(); }
         } catch (erro) {
-          avisar(["TypeError", "TimeoutError", "AbortError", "SyntaxError"].includes(erro.name) ?
+          avisar(["TimeoutError", "AbortError"].includes(erro.name) ?
+            "O Pix está demorando mais do que o normal. Toque no produto para tentar novamente." :
+            ["TypeError", "SyntaxError"].includes(erro.name) ?
             "Não foi possível conectar. Confira sua conexão e toque no produto para tentar novamente." : erro.message);
           if (anterior) mostrarPix();
         } finally {

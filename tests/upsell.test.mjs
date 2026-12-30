@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import vm from "node:vm";
 import worker, { enviarPedidoRastro } from "../src/index.js";
-import { PRODUTOS_UPSELL, produtoUpsell, PRAZO_PIX_UPSELL_MS } from "../lib/upsell.js";
+import { PRODUTOS_UPSELL, produtoUpsell, PRAZO_PIX_UPSELL_MS, MINIMO_PIX_CENTAVOS } from "../lib/upsell.js";
 import pixProxy from "../api/upsell/pix.js";
 import statusProxy from "../api/upsell/status.js";
 
@@ -71,13 +71,13 @@ async function requisitar(env, path, body, options) {
 const criar = (env, produto = "creatina", extras = {}) => requisitar(env, "/api/upsell/pix", { pedido: "original-pago", produto, ...extras });
 const status = (env, reference) => requisitar(env, "/api/upsell/status?reference=" + encodeURIComponent(reference));
 
-test("upsell: fonte única tem preços exatos, metade do catálogo, nomes e imagens iguais ao HTML", async () => {
+test("upsell: fonte única tem preços exatos, metade do preço cheio, nomes e imagens iguais ao HTML", async () => {
   assert.equal(PRODUTOS_UPSELL.length, 3);
   assert.equal(PRAZO_PIX_UPSELL_MS, 420000);
   for (const [i, produto] of PRODUTOS_UPSELL.entries()) {
-    assert.equal(produto.precoCheio, [5990, 3490, 3790][i]);
+    assert.equal(produto.precoCheio, [6990, 5490, 5490][i]);
     assert.equal(produto.preco, produto.precoCheio / 2);
-    assert.equal(produto.preco / 100, [29.95, 17.45, 18.95][i]);
+    assert.equal(produto.preco / 100, [34.95, 27.45, 27.45][i]);
     assert.equal(produtoUpsell(produto.id), produto);
     const card = html.match(new RegExp(`<button[^>]+data-produto="${produto.id}"[\\s\\S]*?</button>`))[0];
     assert.ok(card.includes(`data-preco-cheio="${produto.precoCheio}"`));
@@ -89,6 +89,14 @@ test("upsell: fonte única tem preços exatos, metade do catálogo, nomes e imag
     await readFile(new URL("../Melatonina-Gummy/SITE/" + encodeURI(produto.imagem), import.meta.url));
   }
   assert.equal(produtoUpsell("__proto__"), undefined);
+});
+
+test("upsell: todo produto respeita o mínimo do Pix e custa metade do preço cheio", () => {
+  assert.equal(MINIMO_PIX_CENTAVOS, 2000);
+  for (const produto of PRODUTOS_UPSELL) {
+    assert.ok(produto.preco >= MINIMO_PIX_CENTAVOS, produto.id);
+    assert.equal(produto.preco * 2, produto.precoCheio, produto.id);
+  }
 });
 
 test("upsell: schema idempotente, índices e defaults funcionam no D1 falso", async t => {
@@ -501,11 +509,14 @@ test("upsell UI: referência ausente/inválida esconde oferta sem iniciar chamad
   }
 });
 
-test("upsell UI: clique gera Pix, QR local, copia código e recarga preserva timers e cobrança", async () => {
+test("upsell UI: clique gera Pix com timeout de 65 s, QR local, copia código e recarga preserva timers e cobrança", async t => {
+  const timeout = t.mock.method(AbortSignal, "timeout");
   const n = navegador();
   const fim = n.estado().ofertaFim;
   assert.equal(n.elementos["oferta-timer"].textContent, "10:00");
   await n.click("creatina");
+  assert.equal(timeout.mock.callCount(), 1);
+  assert.equal(timeout.mock.calls[0].arguments[0], 65000);
   assert.deepEqual(JSON.parse(n.postagens()[0].init.body), { pedido: "original-pago", produto: "creatina" });
   assert.equal(n.elementos["pix-painel"].hidden, false);
   assert.equal(n.elementos["pix-timer"].textContent, "07:00");
@@ -640,10 +651,36 @@ test("upsell UI: falhas de rede liberam cards e polling recupera de 502", async 
   assert.equal(n.elementos["pix-status"].textContent, "Aguardando pagamento…");
 });
 
+test("upsell UI: timeout e conexão exibem mensagens distintas e permitem tentar novamente", async () => {
+  const demora = "O Pix está demorando mais do que o normal. Toque no produto para tentar novamente.";
+  const conexao = "Não foi possível conectar. Confira sua conexão e toque no produto para tentar novamente.";
+  for (const [erro, mensagem] of [
+    [new DOMException("Tempo esgotado", "TimeoutError"), demora],
+    [new DOMException("Abortado", "AbortError"), demora],
+    [new TypeError("Sem rede"), conexao],
+    [new SyntaxError("JSON inválido"), conexao]
+  ]) {
+    let falhar = true;
+    const n = navegador({ onFetch: (_, init) => {
+      if (init.method !== "POST" || !falhar) return;
+      if (erro.name === "SyntaxError") return new Response("não JSON");
+      throw erro;
+    } });
+    await n.click("hair");
+    assert.equal(n.elementos["oferta-mensagem"].textContent, mensagem, erro.name);
+    assert.ok(n.cards.every(c => !c.disabled));
+    falhar = false;
+    await n.click("hair");
+    assert.equal(n.postagens().length, 2);
+    assert.equal(n.elementos["pix-painel"].hidden, false);
+    assert.equal(n.elementos["oferta-mensagem"].hidden, true);
+  }
+});
+
 test("upsell UI: QR base64, fallback de clipboard/storage e prazo com relógio local adiantado", async () => {
   const servidor = Date.parse("2026-12-29T12:00:00Z");
   const n = navegador({ semStorage: true, inicio: servidor + 3600000, onFetch: (_, init) => {
-    if (init.method === "POST") return Response.json({ ok: true, reference: "up-hair-1", pedido: "original-pago", produto: "hair", nome: "Gummy Hair", amount: 1895,
+    if (init.method === "POST") return Response.json({ ok: true, reference: "up-hair-1", pedido: "original-pago", produto: "hair", nome: "Gummy Hair", amount: 2745,
       qrCode: "PIX", qrCodeBase64: "IMAGEM", expiraEm: new Date(servidor + 420000).toISOString()
     }, { headers: { Date: new Date(servidor).toUTCString() } });
   } });
