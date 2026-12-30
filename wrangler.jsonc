@@ -6,7 +6,7 @@
   "assets": {
     "directory": "./Melatonina-Gummy/SITE",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/obrigado", "/obrigado/"]
   },
   "d1_databases": [
     {

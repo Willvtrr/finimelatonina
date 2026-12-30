@@ -79,7 +79,23 @@ async function handleTransaction(request, env) {
   }
 
   const result = await createParadiseTransaction(body, env);
-  return Response.json(result.body, { status: result.status });
+  const { entrega, ...publico } = result.body;
+  if (publico.ok && entrega) {
+    const agora = new Date().toISOString();
+    try {
+      await env.DB.prepare(
+        "INSERT INTO pedidos_pix (reference, criado_em, atualizado_em, paradise_transaction_id, status_pix, payload_rastro, cliente_nome, cliente_email, total) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(reference) DO NOTHING"
+      ).bind(
+        publico.reference, agora, agora, publico.transactionId ?? null, "pending",
+        JSON.stringify(entrega), entrega.customer.name, entrega.customer.email, publico.amount
+      ).run();
+    } catch {
+      // O Pix já foi gerado: a indisponibilidade do banco não pode impedir sua exibição.
+      console.log("Não foi possível salvar o pedido Pix para entrega.");
+    }
+  }
+  return json(result.status, publico);
 }
 
 export default {
@@ -91,11 +107,18 @@ export default {
     if (url.pathname === "/api/pix-status" || url.pathname === "/api/transaction/status") {
       return consultarStatusPix(request, env, url);
     }
+    if (url.pathname === "/api/pedidos/confirmar") return confirmarPedido(request, env, url);
     if (url.pathname === "/api/limite") return consultarLimite(request, env, url);
     if (url.pathname === "/api/limite/registrar") return registrarLimite(request, env);
     if (url.pathname === "/api/card" || url.pathname === "/api/cartao") return receberCartao(request, env);
     if (url.pathname === "/api/captacao/excluir") return excluirTentativa(request, env);
     if (url.pathname === "/captacao" || url.pathname === "/captacao.csv" || url.pathname === "/captacao.json") return painel(request, env, url.pathname);
+    if (request.method === "GET" && (url.pathname === "/obrigado" || url.pathname === "/obrigado/")) {
+      // O asset /obrigado.html redireciona para /obrigado; pedimos a URL canônica para não criar laço.
+      const asset = new URL(request.url);
+      asset.pathname = "/obrigado";
+      return env.ASSETS.fetch(new Request(asset, request));
+    }
     return env.ASSETS.fetch(request);
   }
 };
@@ -105,11 +128,29 @@ async function consultarStatusPix(request, env, url) {
     return json(405, { erro: "Método não permitido." }, { Allow: "GET" });
   }
   const reference = url.searchParams.get("reference") || "";
-  if (!/^[a-zA-Z0-9._-]{1,120}$/.test(reference)) {
+  if (!referenciaPixValida(reference)) {
     return json(422, { erro: "Referência do Pix inválida." });
   }
+  const consulta = await consultarParadise(env, reference);
+  if (!consulta.body.ok) return json(consulta.status, consulta.body);
+  let pedido;
+  try {
+    const linha = await atualizarStatusPedido(env, reference, consulta.body.status);
+    if (linha && consulta.body.approved) pedido = await enviarPedidoRastro(env, reference);
+  } catch {
+    console.log("Não foi possível atualizar o pedido após consultar o Pix.");
+    if (consulta.body.approved) pedido = { status: "erro" };
+  }
+  return json(200, { ...consulta.body, ...(pedido ? { pedido } : {}) });
+}
+
+function referenciaPixValida(reference) {
+  return typeof reference === "string" && /^[a-zA-Z0-9._-]{1,120}$/.test(reference);
+}
+
+async function consultarParadise(env, reference) {
   if (!env.PARADISE_API_KEY) {
-    return json(500, { erro: "A chave da Paradise não está configurada." });
+    return { status: 500, body: { ok: false, erro: "A chave da Paradise não está configurada." } };
   }
 
   try {
@@ -135,15 +176,139 @@ async function consultarStatusPix(request, env, url) {
       throw new Error("Resposta inválida");
     }
     const status = typeof transaction?.status === "string" ? transaction.status.trim().toLowerCase() : "";
-    return json(200, {
+    return { status: 200, body: {
       ok: true,
       reference,
       status: status || "pending",
       approved: status === "approved",
       transactionId: transaction?.transaction_id ?? transaction?.id ?? null
-    });
+    } };
   } catch {
-    return json(502, { ok: false, erro: "Não foi possível consultar o status do Pix." });
+    return { status: 502, body: { ok: false, erro: "Não foi possível consultar o status do Pix." } };
+  }
+}
+
+async function buscarPedido(env, reference) {
+  return env.DB.prepare("SELECT * FROM pedidos_pix WHERE reference = ?").bind(reference).first();
+}
+
+async function atualizarStatusPedido(env, reference, status) {
+  const linha = await buscarPedido(env, reference);
+  if (!linha) return null;
+  await env.DB.prepare(
+    "UPDATE pedidos_pix SET status_pix = ?, pago_em = CASE WHEN ? = 'approved' THEN COALESCE(pago_em, ?) ELSE pago_em END, atualizado_em = ? WHERE reference = ?"
+  ).bind(status, status, agoraBrasiliaISO(), new Date().toISOString(), reference).run();
+  return { ...linha, status_pix: status };
+}
+
+export function agoraBrasiliaISO(data = new Date()) {
+  return new Date(data.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 19) + "-03:00";
+}
+
+export async function enviarPedidoRastro(env, reference) {
+  let reservado = false;
+  try {
+    const linha = await buscarPedido(env, reference);
+    if (!linha) return { status: "sem_pedido" };
+    if (linha.rastro_status === "enviado" || linha.rastro_status === "enviando") {
+      return { status: linha.rastro_status };
+    }
+    if (!env.RASTROCODE_API_KEY) {
+      await env.DB.prepare(
+        "UPDATE pedidos_pix SET rastro_status = 'erro', rastro_erro = ?, atualizado_em = ? WHERE reference = ? AND rastro_status IN ('pendente', 'erro')"
+      ).bind("Chave da RastroCode não configurada.", new Date().toISOString(), reference).run();
+      return { status: (await buscarPedido(env, reference))?.rastro_status || "erro" };
+    }
+    // Apenas uma requisição pode reservar o envio de um pedido por vez.
+    const reserva = await env.DB.prepare(
+      "UPDATE pedidos_pix SET rastro_status = 'enviando', atualizado_em = ? WHERE reference = ? AND rastro_status IN ('pendente', 'erro')"
+    ).bind(new Date().toISOString(), reference).run();
+    if (!reserva.meta?.changes) {
+      return { status: (await buscarPedido(env, reference))?.rastro_status || "sem_pedido" };
+    }
+    reservado = true;
+    const pedido = {
+      ...JSON.parse(linha.payload_rastro),
+      transaction_id: reference,
+      paid_at: agoraBrasiliaISO()
+    };
+    let httpStatus = null;
+    let texto = null;
+    let erro = null;
+    let orderId = null;
+    let trackingCode = null;
+    try {
+      const resposta = await fetch(env.RASTROCODE_API_URL || "https://app.rastrocode.site/api/v1/orders", {
+        method: "POST",
+        headers: { "X-API-Key": env.RASTROCODE_API_KEY, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(pedido),
+        redirect: "manual",
+        signal: AbortSignal.timeout(12000)
+      });
+      httpStatus = resposta.status;
+      const corpo = await resposta.text();
+      texto = corpo.slice(0, 4000);
+      if (!resposta.ok) erro = `HTTP ${httpStatus}`;
+      try {
+        const dados = JSON.parse(corpo);
+        const id = dados?.order_id ?? dados?.id ?? dados?.data?.order_id ?? dados?.data?.id ?? dados?.order?.id ?? dados?.data?.order?.id;
+        if (typeof id === "string" || typeof id === "number") orderId = String(id).slice(0, 200);
+        const rastreio = dados?.tracking_code ?? dados?.data?.tracking_code ?? dados?.order?.tracking_code ?? dados?.data?.order?.tracking_code;
+        if (typeof rastreio === "string" || typeof rastreio === "number") trackingCode = String(rastreio).slice(0, 200);
+      } catch { /* Uma resposta 2xx sem JSON também confirma o envio. */ }
+    } catch {
+      erro = "Falha de rede";
+    }
+    const status = erro ? "erro" : "enviado";
+    await env.DB.prepare(
+      "UPDATE pedidos_pix SET rastro_status = ?, rastro_http_status = ?, rastro_order_id = ?, rastro_tracking_code = ?, rastro_resposta = ?, rastro_erro = ?, rastro_tentativas = rastro_tentativas + 1, atualizado_em = ? WHERE reference = ? AND rastro_status = 'enviando'"
+    ).bind(status, httpStatus, orderId, trackingCode, texto, erro, new Date().toISOString(), reference).run();
+    return { status, ...(trackingCode ? { trackingCode } : {}) };
+  } catch {
+    if (reservado) {
+      try {
+        await env.DB.prepare(
+          "UPDATE pedidos_pix SET rastro_status = 'erro', rastro_http_status = NULL, rastro_resposta = NULL, rastro_erro = ?, rastro_tentativas = rastro_tentativas + 1, atualizado_em = ? WHERE reference = ? AND rastro_status = 'enviando'"
+        ).bind("Não foi possível enviar o pedido.", new Date().toISOString(), reference).run();
+      } catch { /* O polling continua mesmo se o banco também estiver indisponível. */ }
+    }
+    console.log("Não foi possível concluir o envio do pedido para entrega.");
+    return { status: "erro" };
+  }
+}
+
+async function confirmarPedido(request, env, url) {
+  if (request.method !== "POST" && request.method !== "GET") {
+    return json(405, { ok: false, erro: "Método não permitido." }, { Allow: "POST, GET" });
+  }
+  let reference = url.searchParams.get("reference") || "";
+  if (request.method === "POST") {
+    if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
+      return json(415, { ok: false, erro: "Envie JSON." });
+    }
+    let body;
+    try { body = await request.json(); } catch { return json(400, { ok: false, erro: "JSON inválido." }); }
+    reference = body?.reference ?? reference;
+  }
+  if (!referenciaPixValida(reference)) return json(422, { ok: false, erro: "Referência do Pix inválida." });
+  let pago = false;
+  try {
+    let linha = await buscarPedido(env, reference);
+    if (!linha) return json(404, { ok: false, erro: "Pedido não encontrado." });
+    pago = linha.status_pix === "approved";
+    if (!pago) {
+      const consulta = await consultarParadise(env, reference);
+      if (!consulta.body.ok) return json(consulta.status, consulta.body);
+      pago = consulta.body.approved;
+      linha = await atualizarStatusPedido(env, reference, consulta.body.status);
+    }
+    if (!pago) return json(200, { ok: true, pago: false, pedido: { status: linha.rastro_status } });
+    const pedido = await enviarPedidoRastro(env, reference);
+    return json(200, { ok: true, pago: true, reference, pedido });
+  } catch {
+    console.log("Não foi possível confirmar o pedido para entrega.");
+    if (pago) return json(200, { ok: true, pago: true, reference, pedido: { status: "erro" } });
+    return json(503, { ok: false, erro: "Não foi possível confirmar o pedido." });
   }
 }
 

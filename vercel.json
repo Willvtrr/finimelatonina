@@ -1,8 +1,11 @@
 {
   "rewrites": [
     { "source": "/", "destination": "/Melatonina-Gummy/SITE/index.html" },
+    { "source": "/obrigado", "destination": "/Melatonina-Gummy/SITE/obrigado.html" },
+    { "source": "/obrigado/", "destination": "/Melatonina-Gummy/SITE/obrigado.html" },
     { "source": "/SITE/(.*)", "destination": "/Melatonina-Gummy/SITE/$1" },
     { "source": "/assets/(.*)", "destination": "/Melatonina-Gummy/SITE/assets/$1" },
+    { "source": "/fonts/(.*)", "destination": "/Melatonina-Gummy/SITE/fonts/$1" },
     { "source": "/vendor/(.*)", "destination": "/Melatonina-Gummy/SITE/vendor/$1" },
     { "source": "/style.css", "destination": "/Melatonina-Gummy/SITE/style.css" },
     { "source": "/app.js", "destination": "/Melatonina-Gummy/SITE/app.js" },

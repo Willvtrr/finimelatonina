@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#f2eeff">
+  <meta name="referrer" content="no-referrer">
+  <base href="/">
+  <title>Pagamento confirmado | Melatonina Gummy</title>
+  <link rel="icon" type="image/png" href="assets/favicon-fini-32.png">
+  <style>
+    @font-face{font-family:"DM Sans";src:url("fonts/dm-sans.woff2") format("woff2");font-weight:400 900;font-display:swap}
+    @font-face{font-family:Fraunces;src:url("fonts/fraunces.woff2") format("woff2");font-weight:500;font-style:italic;font-display:swap}
+    :root{font:400 100%/1.6 "DM Sans",Arial,sans-serif;color:#24164c;background:#f2eeff;-webkit-text-size-adjust:100%;text-size-adjust:100%;scrollbar-color:#967ac9 #f2eeff}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100svh;display:flex;flex-direction:column;padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))}
+    ::selection{background:#ffc5dd;color:#24164c}
+    a{color:inherit;text-underline-offset:.25em;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+    a:focus-visible{outline:3px solid #a43d7b;outline-offset:5px}
+    header,footer{width:100%;max-width:1060px;margin-inline:auto}
+    .marca{display:inline-flex;gap:16px;align-items:center;text-decoration:none;min-height:44px}
+    .marca img{display:block;width:60px;height:auto;padding:6px 10px;border-radius:14px;background:#532bae}
+    .marca span{border-left:1px solid #d3c7e8;padding-left:16px;font-size:.88rem;line-height:1.35;font-weight:650}
+    main{width:100%;max-width:620px;margin:auto;padding-block:52px 64px;text-align:center}
+    .confirmado{display:block;width:72px;height:72px;margin:0 auto 28px;color:#532bae}
+    h1{margin:0;font-size:clamp(2.3rem,9vw,3.5rem);line-height:1.08;letter-spacing:-.035em;font-weight:780;text-wrap:balance}
+    h1 em{font-family:Fraunces,Georgia,serif;font-weight:500;color:#532bae}
+    p{margin:24px auto 0;max-width:40ch;color:#615975;font-size:1.05rem}
+    .preparo{margin:32px auto;padding:24px 0;border-block:1px solid #d3c7e8;max-width:440px}
+    .preparo strong{display:block;color:#24164c;font-size:1.05rem}
+    .preparo p{margin-top:8px;font-size:1rem}
+    #codigo{display:block;margin-top:16px;color:#615975;font-size:.85rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    [hidden]{display:none!important}
+    .voltar{display:inline-flex;justify-content:center;align-items:center;gap:12px;min-height:54px;padding:15px 28px;border-radius:50px;background:#532bae;color:#fff;text-decoration:none;font-weight:750;transition:background-color .2s}
+    .voltar:hover{background:#41208e}
+    .voltar:active{background:#351974}
+    .voltar svg{width:20px;height:20px}
+    footer{text-align:center;color:#615975;font-size:.8rem}
+    @media(min-width:768px){body{padding:36px 48px}main{padding-block:64px 80px}.confirmado{width:88px;height:88px}}
+    @media(prefers-reduced-motion:reduce){.voltar{transition:none}}
+  </style>
+</head>
+<body>
+  <header>
+    <a class="marca" href="/" aria-label="Melatonina Gummy, início">
+      <img src="assets/fini.png" width="64" height="48" alt="Fini">
+      <span>Melatonina Gummy<br>Fini e Dr. Good</span>
+    </a>
+  </header>
+  <main>
+    <svg class="confirmado" viewBox="0 0 80 80" fill="none" aria-hidden="true">
+      <circle cx="40" cy="40" r="38" fill="#e6dcfa"/>
+      <path d="m24 40 11 11 22-23" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <h1>Pagamento confirmado.<br><em>Obrigado pela compra!</em></h1>
+    <p>Seu Pix foi recebido e seu pedido está confirmado. Que bom fazer parte da sua rotina.</p>
+    <div class="preparo">
+      <strong>Agora é com a gente.</strong>
+      <p>Seu pedido será preparado com carinho para entrega no endereço informado na compra.</p>
+      <span id="codigo" hidden></span>
+    </div>
+    <a class="voltar" href="/">Voltar ao site <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+  </main>
+  <footer>Melatonina Gummy · Fini e Dr. Good</footer>
+  <script>
+    (() => {
+      const reference = new URLSearchParams(window.location.search).get("pedido");
+      if (!reference || !/^[a-zA-Z0-9._-]{1,120}$/.test(reference)) return;
+      const codigo = document.getElementById("codigo");
+      codigo.textContent = "Código do pedido: " + reference.slice(-8).toUpperCase();
+      codigo.hidden = false;
+      async function confirmar() {
+        for (let tentativa = 0; tentativa < 3; tentativa += 1) {
+          try {
+            const resposta = await fetch("api/pedidos/confirmar", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Accept: "application/json" },
+              body: JSON.stringify({ reference }),
+              cache: "no-store",
+              signal: AbortSignal.timeout(15000)
+            });
+            const resultado = await resposta.json();
+            if (resposta.ok && resultado.pedido?.status === "enviado") return;
+          } catch { /* A confirmação visual permanece disponível durante as retentativas. */ }
+          if (tentativa < 2) await new Promise(resolve => setTimeout(resolve, 2000));
+        }
+      }
+      void confirmar();
+    })();
+  </script>
+</body>
+</html>

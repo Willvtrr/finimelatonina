@@ -1179,6 +1179,7 @@
             cancelarPollingPix();
             $("#pix-title").textContent = "Pagamento confirmado";
             $("#alert").textContent = "Pagamento confirmado.";
+            window.location.assign("/obrigado?pedido=" + encodeURIComponent(reference));
             return;
           }
         }
