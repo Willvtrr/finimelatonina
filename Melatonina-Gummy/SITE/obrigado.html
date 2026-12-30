@@ -17,12 +17,12 @@
     body{margin:0;min-height:100svh;display:flex;flex-direction:column;padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))}
     ::selection{background:#ffc5dd;color:#24164c}
     a{color:inherit;text-underline-offset:.25em;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-    a:focus-visible{outline:3px solid #a43d7b;outline-offset:5px}
+    a:focus-visible,button:focus-visible,textarea:focus-visible{outline:3px solid #a43d7b;outline-offset:5px}
     header,footer{width:100%;max-width:1060px;margin-inline:auto}
     .marca{display:inline-flex;gap:16px;align-items:center;text-decoration:none;min-height:44px}
     .marca img{display:block;width:60px;height:auto;padding:6px 10px;border-radius:14px;background:#532bae}
     .marca span{border-left:1px solid #d3c7e8;padding-left:16px;font-size:.88rem;line-height:1.35;font-weight:650}
-    main{width:100%;max-width:620px;margin:auto;padding-block:52px 64px;text-align:center}
+    main{width:100%;max-width:960px;margin:auto;padding-block:52px 64px;text-align:center}
     .confirmado{display:block;width:72px;height:72px;margin:0 auto 28px;color:#532bae}
     h1{margin:0;font-size:clamp(2.3rem,9vw,3.5rem);line-height:1.08;letter-spacing:-.035em;font-weight:780;text-wrap:balance}
     h1 em{font-family:Fraunces,Georgia,serif;font-weight:500;color:#532bae}
@@ -37,6 +37,57 @@
     .voltar:active{background:#351974}
     .voltar svg{width:20px;height:20px}
     footer{text-align:center;color:#615975;font-size:.8rem}
+    button,textarea{font:inherit}
+    button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+    .rastreio{max-width:540px;margin:24px auto 0;font-size:1rem}
+    .rastreio strong{color:#24164c}
+    .oferta{margin:48px 0 36px;padding-top:36px;border-top:1px solid #d3c7e8;text-align:left}
+    .oferta-topo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:20px}
+    h2{margin:0;font-size:clamp(1.75rem,5vw,2.3rem);line-height:1.15;letter-spacing:-.025em;text-wrap:balance}
+    .oferta-intro{max-width:55ch;margin:12px 0 0;font-size:1rem}
+    .selos{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+    .selo{display:inline-block;padding:4px 10px;border-radius:50px;background:#e6dcfa;color:#532bae;font-size:.78rem;font-weight:750}
+    .selo-pix{background:#532bae;color:white}
+    .oferta-relogio{display:flex;align-items:center;gap:12px;color:#532bae;font-size:.85rem;line-height:1.3}
+    .oferta-relogio strong{font-size:1.8rem;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+    .produtos{display:grid;gap:12px;margin-top:24px}
+    .produto{width:100%;display:grid;grid-template-columns:88px 1fr;align-items:center;gap:14px;padding:18px 16px;border:1px solid #d3c7e8;border-radius:16px;background:#fffdfd;color:#24164c;text-align:left;cursor:pointer;transition:border-color .2s,background-color .2s}
+    .produto:hover:not(:disabled){border-color:#532bae;background:#faf7ff}
+    .produto[aria-pressed="true"]{border:2px solid #532bae;padding:17px 15px;background:#faf7ff}
+    .produto:disabled{cursor:default}
+    .produto:disabled:not(.pago){background:#ede7f5;color:#615975}
+    .produto:disabled:not(.pago) img{opacity:.55}
+    .produto.pago{border-color:#26704b;background:#f0f8f2}
+    .produto img{width:88px;height:112px;object-fit:contain;mix-blend-mode:multiply}
+    .produto-info{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+    .produto-nome{font-size:1.05rem;font-weight:750;line-height:1.3}
+    .precos{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;margin-top:6px;font-variant-numeric:tabular-nums}
+    .precos del{color:#615975;font-size:.85rem}
+    .precos strong{font-size:1.45rem;color:#532bae;white-space:nowrap}
+    .produto-off{font-size:.75rem;font-weight:750;color:#532bae}
+    .produto-acao{margin-top:10px;font-size:.85rem;font-weight:750;color:#532bae}
+    .pago .produto-acao{color:#246444}
+    .mensagem{max-width:none;margin:18px 0 0;font-size:.95rem;color:#532bae}
+    .pix{margin-top:24px;padding:24px 20px;background:#fffdfd;border:1px solid #d3c7e8;border-radius:16px;scroll-margin-top:24px}
+    .pix h3{margin:0;font-size:1.3rem;line-height:1.3;overflow-wrap:anywhere}
+    .pix p{margin:8px 0 0;max-width:none;font-size:.95rem}
+    .pix-total{color:#532bae;font-weight:750;font-size:1.3rem}
+    .pix-conteudo{display:grid;gap:20px;margin-top:20px;align-items:center}
+    .qr{width:208px;max-width:100%;height:auto;display:block;margin:auto;image-rendering:pixelated}
+    .pix-copia{min-width:0}
+    .pix-copia label{display:block;font-size:.9rem;font-weight:650;margin-bottom:8px}
+    .pix textarea{display:block;width:100%;resize:none;padding:12px;border:1px solid #c2b1e0;border-radius:10px;background:#faf7ff;color:#24164c;font-size:.8rem;line-height:1.5;caret-color:#532bae;overflow-wrap:anywhere}
+    .botao-pix{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:48px;margin-top:12px;padding:12px 18px;border:0;border-radius:50px;background:#532bae;color:#fff;font-weight:750;cursor:pointer}
+    .botao-pix:hover{background:#41208e}
+    .botao-pix:disabled{background:#e6dcfa;color:#615975;cursor:default}
+    .pix .pix-prazo{margin-top:20px;color:#532bae;font-weight:750;font-variant-numeric:tabular-nums}
+    .pix.sucesso{border-color:#26704b;background:#f0f8f2}
+    .pix.sucesso h3,.pix.sucesso #pix-status{color:#246444}
+    .pix .instrucao{font-size:.85rem}
+    .pix-expirado{color:#615975}
+    @media(max-width:400px){body{padding-inline:18px}.marca{gap:12px}.marca span{padding-left:12px}.produto{gap:10px;padding-inline:12px}.produto[aria-pressed="true"]{padding-inline:11px}.pix{padding:20px 16px}}
+    @media(min-width:680px){.produtos{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.produto{display:flex;flex-direction:column;align-items:stretch;padding:24px}.produto[aria-pressed="true"]{padding:23px}.produto img{width:100%;height:150px}.produto-info{flex:1}.produto-acao{margin-top:auto;padding-top:16px}.pix-conteudo{grid-template-columns:208px 1fr;gap:28px}.pix{padding:28px}}
+    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}.produto{transition:none}}
     @media(min-width:768px){body{padding:36px 48px}main{padding-block:64px 80px}.confirmado{width:88px;height:88px}}
     @media(prefers-reduced-motion:reduce){.voltar{transition:none}}
   </style>
@@ -60,6 +111,49 @@
       <p>Seu pedido será preparado com carinho para entrega no endereço informado na compra.</p>
       <span id="codigo" hidden></span>
     </div>
+    <p class="rastreio"><strong>Seu código de rastreio será enviado por e-mail.</strong><br>Verifique a caixa de entrada, o spam e a lixeira para acompanhar a entrega.</p>
+    <section class="oferta" id="upsell" aria-labelledby="oferta-titulo" hidden>
+      <div class="oferta-topo">
+        <div>
+          <h2 id="oferta-titulo">Oferta relâmpago exclusiva</h2>
+          <div class="selos"><span class="selo">Oferta exclusiva</span><span class="selo selo-pix">Somente Pix</span></div>
+        </div>
+        <div class="oferta-relogio"><span id="oferta-prazo-texto">Termina em</span><strong id="oferta-timer" role="timer" aria-label="Tempo restante da oferta de 10 minutos">10:00</strong></div>
+      </div>
+      <p class="oferta-intro">Mais cuidado na mesma entrega, pela metade do preço. Toque no produto para gerar seu Pix, sem preencher seus dados novamente.</p>
+      <div class="produtos">
+        <button type="button" class="produto" data-produto="creatina" data-preco-cheio="5990" data-preco="2995" aria-pressed="false" aria-describedby="oferta-condicoes">
+          <img src="assets/Pote%20de%20Gominhas%20de%20Creatina%20Fini.png" width="150" height="150" alt="" loading="lazy">
+          <span class="produto-info"><span class="produto-nome">Creatina Gummy</span><span class="precos"><del>R$ 59,90</del><strong>R$ 29,95</strong></span><span class="produto-off">50% OFF</span><span class="produto-acao">Gerar Pix</span></span>
+        </button>
+        <button type="button" class="produto" data-produto="anti-acne" data-preco-cheio="3490" data-preco="1745" aria-pressed="false" aria-describedby="oferta-condicoes">
+          <img src="assets/ChatGPT%20Image%2016%20de%20out.%20de%202026,%2012_43_55.png" width="150" height="150" alt="" loading="lazy">
+          <span class="produto-info"><span class="produto-nome">Anti Acne Gummy</span><span class="precos"><del>R$ 34,90</del><strong>R$ 17,45</strong></span><span class="produto-off">50% OFF</span><span class="produto-acao">Gerar Pix</span></span>
+        </button>
+        <button type="button" class="produto" data-produto="hair" data-preco-cheio="3790" data-preco="1895" aria-pressed="false" aria-describedby="oferta-condicoes">
+          <img src="assets/MOCKUP_DR_GOOD_HAIR_60UN_FRENTE_1000x1000.jpg" width="150" height="150" alt="" loading="lazy">
+          <span class="produto-info"><span class="produto-nome">Gummy Hair</span><span class="precos"><del>R$ 37,90</del><strong>R$ 18,95</strong></span><span class="produto-off">50% OFF</span><span class="produto-acao">Gerar Pix</span></span>
+        </button>
+      </div>
+      <p class="instrucao oferta-intro" id="oferta-condicoes">Oferta válida por 10 minutos, somente para Pix. Cada Pix gerado tem 7 minutos para pagamento. Sem frete adicional.</p>
+      <p class="mensagem" id="oferta-mensagem" role="status" hidden></p>
+      <section class="pix" id="pix-painel" aria-labelledby="pix-titulo" hidden>
+        <h3 id="pix-titulo" tabindex="-1">Seu Pix da oferta</h3>
+        <p id="pix-resumo"><span id="pix-nome"></span> · <strong class="pix-total" id="pix-total"></strong></p>
+        <div class="pix-conteudo" id="pix-conteudo">
+          <img class="qr" id="pix-qr" alt="QR Code para pagar a oferta com Pix" width="208" height="208" hidden>
+          <div class="pix-copia">
+            <label for="pix-codigo">Código Pix copia e cola</label>
+            <textarea id="pix-codigo" rows="3" readonly spellcheck="false"></textarea>
+            <button class="botao-pix" type="button" id="pix-copiar">Copiar código Pix</button>
+            <p class="instrucao">No app do seu banco, escolha Pix e cole o código ou escaneie o QR Code.</p>
+          </div>
+        </div>
+        <p class="pix-prazo" id="pix-prazo">Pague em até <span id="pix-timer" role="timer" aria-label="Tempo restante para pagar o Pix de 7 minutos">07:00</span></p>
+        <p id="pix-status" role="status">Aguardando pagamento…</p>
+        <button class="botao-pix" type="button" id="pix-repetir" hidden>Gerar novo Pix deste produto</button>
+      </section>
+    </section>
     <a class="voltar" href="/">Voltar ao site <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
   </main>
   <footer>Melatonina Gummy · Fini e Dr. Good</footer>
@@ -87,6 +181,341 @@
         }
       }
       void confirmar();
+    })();
+  </script>
+  <script src="vendor/qrcode.min.js"></script>
+  <script id="upsell-script">
+    (() => {
+      const pedido = new URLSearchParams(window.location.search).get("pedido");
+      if (!pedido || !/^[a-zA-Z0-9._-]{1,120}$/.test(pedido)) return;
+      const $ = id => document.getElementById(id);
+      const cards = [...document.querySelectorAll("[data-produto]")];
+      const ids = cards.map(card => card.dataset.produto);
+      const chave = "melatonina:upsell:" + pedido;
+      const OFERTA_MS = 10 * 60 * 1000;
+      const PIX_MS = 7 * 60 * 1000;
+      let salvo;
+      try { salvo = JSON.parse(sessionStorage.getItem(chave)); } catch { /* Armazenamento indisponível. */ }
+      const estado = {
+        ofertaFim: Number.isFinite(salvo?.ofertaFim) ? salvo.ofertaFim : Date.now() + OFERTA_MS,
+        atual: ids.includes(salvo?.atual) ? salvo.atual : null,
+        cobrancas: {}, pagos: {}
+      };
+      for (const id of ids) {
+        const pix = salvo?.cobrancas?.[id];
+        if (pix && /^[a-zA-Z0-9._-]{1,120}$/.test(pix.reference) && pix.produto === id &&
+            Number.isFinite(Date.parse(pix.expiraEm)) && Number.isFinite(pix.amount)) {
+          estado.cobrancas[id] = pix;
+          if (pix.approved === true || salvo?.pagos?.[id] === true) estado.pagos[id] = true;
+        }
+      }
+      let gerando = false;
+      let saiu = false;
+      let versao = 0;
+      let polling;
+      let requisicao;
+      let consultando = false;
+      let relogio;
+      let copiaTimer;
+      const entregasPendentes = new Map();
+      const atual = () => estado.cobrancas[estado.atual];
+      const restantePix = pix => Date.parse(pix.expiraEm) - (Date.now() + (Number(pix.desvio) || 0));
+      const ofertaAtiva = () => Date.now() < estado.ofertaFim;
+      const dinheiro = centavos => (centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+      const mmss = ms => {
+        const segundos = Math.max(0, Math.ceil(ms / 1000));
+        return String(Math.floor(segundos / 60)).padStart(2, "0") + ":" + String(segundos % 60).padStart(2, "0");
+      };
+      function salvar() {
+        try { sessionStorage.setItem(chave, JSON.stringify(estado)); } catch { /* Continua em memória nesta página. */ }
+      }
+      function avisar(texto) {
+        $("oferta-mensagem").textContent = texto;
+        $("oferta-mensagem").hidden = !texto;
+      }
+      function pararPolling() {
+        versao += 1;
+        clearTimeout(polling);
+        requisicao?.abort();
+        requisicao = null;
+        consultando = false;
+      }
+      function atualizarCards() {
+        for (const card of cards) {
+          const id = card.dataset.produto;
+          const pago = estado.pagos[id] === true;
+          const aberto = estado.cobrancas[id] && restantePix(estado.cobrancas[id]) > 0;
+          card.disabled = gerando || pago || !ofertaAtiva();
+          card.classList.toggle("pago", pago);
+          card.setAttribute("aria-pressed", String(estado.atual === id));
+          card.querySelector(".produto-acao").textContent = pago ? "Compra confirmada" :
+            gerando && estado.atual === id ? "Gerando Pix…" : !ofertaAtiva() ? "Oferta encerrada" : aberto ? "Ver meu Pix" : "Gerar Pix";
+        }
+      }
+      function expirado() {
+        $("pix-conteudo").hidden = true;
+        $("pix-prazo").hidden = true;
+        $("pix-status").textContent = "O prazo deste Pix expirou. " + (ofertaAtiva() ? "Você pode gerar um novo Pix enquanto a oferta estiver ativa." : "A oferta também foi encerrada.");
+        $("pix-repetir").hidden = !ofertaAtiva();
+      }
+      function atualizarRelogios() {
+        $("oferta-timer").textContent = mmss(estado.ofertaFim - Date.now());
+        $("oferta-prazo-texto").textContent = ofertaAtiva() ? "Termina em" : "Oferta encerrada";
+        atualizarCards();
+        const pix = atual();
+        if (!pix || gerando || pix.approved) return;
+        const restante = restantePix(pix);
+        $("pix-timer").textContent = mmss(restante);
+        if (restante <= 0) {
+          clearTimeout(polling);
+          // A consulta iniciada dentro do prazo pode trazer aprovação no último segundo.
+          // Não a abortamos: a resposta aprovada tem prioridade sobre o relógio.
+          if (consultando) $("pix-status").textContent = "Conferindo a última atualização do pagamento…";
+          else expirado();
+        }
+      }
+      function imagemQr(pix) {
+        const img = $("pix-qr");
+        img.hidden = true;
+        img.onerror = () => {
+          img.onerror = null;
+          img.hidden = true;
+          gerarQrLocal(pix.qrCode);
+        };
+        if (pix.qrCodeBase64) {
+          const valor = String(pix.qrCodeBase64);
+          // Somente imagem inline; nunca carrega URLs recebidas do gateway.
+          if (!valor.startsWith("data:") || /^data:image\/(png|jpeg|webp);base64,/.test(valor)) {
+            img.src = valor.startsWith("data:") ? valor : "data:image/png;base64," + valor;
+            img.hidden = false;
+            return;
+          }
+        }
+        gerarQrLocal(pix.qrCode);
+      }
+      function gerarQrLocal(codigo) {
+        try {
+          if (!codigo || typeof qrcode !== "function") return;
+          const qr = qrcode(0, "M");
+          qr.addData(codigo);
+          qr.make();
+          $("pix-qr").src = qr.createDataURL(5, 20);
+          $("pix-qr").hidden = false;
+        } catch { $("pix-qr").hidden = true; /* O código continua disponível para copiar. */ }
+      }
+      function mostrarPix(focar = false) {
+        const pix = atual();
+        if (!pix) return;
+        $("pix-painel").hidden = false;
+        $("pix-painel").classList.toggle("sucesso", pix.approved === true);
+        $("pix-titulo").textContent = pix.approved ? "Compra confirmada!" : "Seu Pix da oferta";
+        $("pix-nome").textContent = pix.nome;
+        $("pix-total").textContent = dinheiro(pix.amount);
+        $("pix-resumo").hidden = false;
+        $("pix-repetir").hidden = true;
+        $("pix-conteudo").hidden = pix.approved === true;
+        $("pix-prazo").hidden = pix.approved === true;
+        $("pix-codigo").value = pix.qrCode || "Código copia e cola indisponível. Use o QR Code acima.";
+        $("pix-copiar").disabled = !pix.qrCode;
+        $("pix-copiar").textContent = "Copiar código Pix";
+        if (pix.approved) {
+          $("pix-status").textContent = pix.nome + " será enviado junto com o seu pedido. Obrigado pela compra!";
+        } else {
+          imagemQr(pix);
+          $("pix-status").textContent = "Aguardando pagamento…";
+        }
+        atualizarRelogios();
+        if (focar) {
+          $("pix-titulo").focus({ preventScroll: true });
+          $("pix-painel").scrollIntoView({ behavior: "auto", block: "nearest" });
+        }
+      }
+      // Após a aprovação, o polling de pagamento termina. Se a entrega falhou,
+      // fazemos apenas duas retentativas de envio; a API usa a aprovação já salva.
+      function retentarEntrega(pix, tentativa = 1) {
+        if (!pix.entregaPendente || saiu || tentativa > 2 || entregasPendentes.has(pix.reference)) return;
+        const trabalho = {};
+        entregasPendentes.set(pix.reference, trabalho);
+        trabalho.timer = setTimeout(async () => {
+          trabalho.controller = new AbortController();
+          const timeout = setTimeout(() => trabalho.controller.abort(), 15000);
+          try {
+            const resposta = await fetch("api/upsell/status?reference=" + encodeURIComponent(pix.reference), {
+              headers: { Accept: "application/json" }, cache: "no-store", signal: trabalho.controller.signal
+            });
+            const resultado = await resposta.json();
+            if (resposta.ok && resultado.ok && resultado.reference === pix.reference &&
+                resultado.approved === true && resultado.status === "approved" && resultado.entrega?.status === "enviado") {
+              pix.entregaPendente = false;
+              salvar();
+            }
+          } catch { /* A compra continua confirmada; a próxima visita pode retentar a entrega. */ }
+          finally {
+            clearTimeout(timeout);
+            if (entregasPendentes.get(pix.reference) === trabalho) {
+              entregasPendentes.delete(pix.reference);
+              retentarEntrega(pix, tentativa + 1);
+            }
+          }
+        }, 2000);
+      }
+      function recuperarEntregas() {
+        Object.values(estado.cobrancas).filter(pix => pix.approved).forEach(pix => retentarEntrega(pix));
+      }
+      function aprovar(pix, entrega) {
+        pix.approved = true;
+        pix.entregaPendente = entrega?.status !== "enviado";
+        estado.pagos[pix.produto] = true;
+        salvar();
+        pararPolling();
+        mostrarPix();
+        avisar("");
+        retentarEntrega(pix);
+      }
+      async function consultar(recuperar = false) {
+        const pix = atual();
+        if (!pix || pix.approved || saiu || consultando) return;
+        if (restantePix(pix) <= 0 && !recuperar) { expirado(); return; }
+        const token = versao;
+        const controller = new AbortController();
+        requisicao = controller;
+        consultando = true;
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        try {
+          const resposta = await fetch("api/upsell/status?reference=" + encodeURIComponent(pix.reference), {
+            headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal
+          });
+          const resultado = await resposta.json();
+          if (token !== versao || saiu) return;
+          if (!resposta.ok || !resultado.ok) throw new Error("Consulta indisponível");
+          if (resultado.approved === true && resultado.status === "approved" &&
+              resultado.reference === pix.reference && resultado.pedido === pedido && resultado.produto === pix.produto) {
+            aprovar(pix, resultado.entrega);
+            return;
+          }
+          $("pix-status").textContent = "Aguardando pagamento…";
+        } catch {
+          if (token === versao && !saiu) $("pix-status").textContent = "Não conseguimos consultar agora. Tentaremos novamente em instantes; seu Pix continua disponível.";
+        } finally {
+          clearTimeout(timeout);
+          if (token === versao) {
+            requisicao = null;
+            consultando = false;
+            if (!pix.approved && !saiu) {
+              const restante = restantePix(pix);
+              if (restante > 0) {
+                // A última consulta começa antes do prazo para reconhecer pagamentos no limite.
+                polling = setTimeout(() => consultar(), Math.min(4000, restante > 500 ? restante - 250 : restante));
+              } else expirado();
+            }
+          }
+        }
+      }
+      async function selecionar(id, novo = false) {
+        if (gerando || !ofertaAtiva() || estado.pagos[id]) return;
+        pararPolling();
+        estado.atual = id;
+        const anterior = atual();
+        if (!novo && anterior && restantePix(anterior) > 0) {
+          salvar(); mostrarPix(true); void consultar(); return;
+        }
+        gerando = true;
+        atualizarCards();
+        $("pix-painel").hidden = true;
+        avisar("Gerando seu Pix com os dados do pedido…");
+        try {
+          const resposta = await fetch("api/upsell/pix", {
+            method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ pedido, produto: id }), cache: "no-store", signal: AbortSignal.timeout(20000)
+          });
+          const resultado = await resposta.json();
+          if (!resposta.ok || !resultado.ok) {
+            // Recupera uma compra que o servidor já aprovou, mesmo se a sessão perdeu o estado.
+            if (resposta.status === 409 && resultado.reference && resultado.produto === id) {
+              estado.cobrancas[id] = {
+                reference: resultado.reference, produto: id,
+                nome: cards.find(card => card.dataset.produto === id).querySelector(".produto-nome").textContent,
+                amount: Number(cards.find(card => card.dataset.produto === id).dataset.preco),
+                expiraEm: new Date().toISOString(), approved: false
+              };
+              salvar();
+              gerando = false;
+              mostrarPix();
+              void consultar(true);
+              return;
+            }
+            throw new Error(resultado.erro || "Não foi possível gerar o Pix. Toque no produto para tentar novamente.");
+          }
+          if (!/^[a-zA-Z0-9._-]{1,120}$/.test(resultado.reference) || resultado.produto !== id ||
+              resultado.pedido !== pedido || !Number.isFinite(Date.parse(resultado.expiraEm))) {
+            throw new Error("A resposta do Pix veio incompleta. Toque no produto para tentar novamente.");
+          }
+          const servidor = Date.parse(resposta.headers.get("Date"));
+          estado.cobrancas[id] = {
+            reference: resultado.reference, produto: id, nome: resultado.nome, amount: resultado.amount,
+            qrCode: resultado.qrCode || "", qrCodeBase64: resultado.qrCodeBase64 || "",
+            expiraEm: resultado.expiraEm,
+            // Date tem precisão de segundos; nunca exibe mais de 7 minutos.
+            desvio: Math.max(Number.isFinite(servidor) ? servidor : 0, Date.parse(resultado.expiraEm) - PIX_MS) - Date.now(),
+            approved: false
+          };
+          salvar();
+          avisar("");
+          gerando = false;
+          if (!saiu) { mostrarPix(true); void consultar(); }
+        } catch (erro) {
+          avisar(["TypeError", "TimeoutError", "AbortError", "SyntaxError"].includes(erro.name) ?
+            "Não foi possível conectar. Confira sua conexão e toque no produto para tentar novamente." : erro.message);
+          if (anterior) mostrarPix();
+        } finally {
+          gerando = false;
+          atualizarCards();
+        }
+      }
+      async function copiar() {
+        const codigo = atual()?.qrCode;
+        if (!codigo) return;
+        let copiado = false;
+        try { await navigator.clipboard.writeText(codigo); copiado = true; } catch {
+          const campo = document.createElement("textarea");
+          campo.value = codigo;
+          campo.setAttribute("readonly", "");
+          campo.style.cssText = "position:fixed;opacity:0;top:0;left:0";
+          document.body.appendChild(campo);
+          campo.select();
+          try { copiado = document.execCommand("copy"); } catch { /* Seleção manual disponível. */ }
+          campo.remove();
+          $("pix-copiar").focus({ preventScroll: true });
+        }
+        $("pix-copiar").textContent = copiado ? "Copiado!" : "Selecione e copie o código acima";
+        clearTimeout(copiaTimer);
+        copiaTimer = setTimeout(() => { $("pix-copiar").textContent = "Copiar código Pix"; }, 2500);
+      }
+      cards.forEach(card => card.addEventListener("click", () => selecionar(card.dataset.produto)));
+      $("pix-repetir").addEventListener("click", () => selecionar(estado.atual, true));
+      $("pix-copiar").addEventListener("click", copiar);
+      window.addEventListener("pagehide", () => {
+        saiu = true; pararPolling(); clearInterval(relogio); clearTimeout(copiaTimer);
+        for (const trabalho of entregasPendentes.values()) { clearTimeout(trabalho.timer); trabalho.controller?.abort(); }
+        entregasPendentes.clear();
+      });
+      window.addEventListener("pageshow", event => {
+        if (!event.persisted) return;
+        saiu = false;
+        atualizarRelogios();
+        relogio = setInterval(atualizarRelogios, 250);
+        void consultar(true);
+        recuperarEntregas();
+      });
+      $("upsell").hidden = false;
+      salvar();
+      mostrarPix();
+      atualizarRelogios();
+      relogio = setInterval(atualizarRelogios, 250);
+      // Uma consulta de recuperação reconhece pagamento feito antes de fechar/recarregar,
+      // inclusive quando o prazo acabou durante a ausência. Não reinicia os 7 minutos.
+      void consultar(true);
+      recuperarEntregas();
     })();
   </script>
 </body>

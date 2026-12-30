@@ -1,4 +1,6 @@
-import { createParadiseTransaction } from "../lib/paradise-transaction.js";
+import { createParadiseTransaction, enviarPixParadise } from "../lib/paradise-transaction.js";
+
+import { produtoUpsell, PRAZO_PIX_UPSELL_MS } from "../lib/upsell.js";
 
 const json = (status, body, headers = {}) => Response.json(body, {
   status,
@@ -101,6 +103,8 @@ async function handleTransaction(request, env) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/upsell/pix") return criarPixUpsell(request, env);
+    if (url.pathname === "/api/upsell/status") return consultarUpsell(request, env, url);
     if (url.pathname === "/api/transaction") {
       return handleTransaction(request, env);
     }
@@ -188,8 +192,13 @@ async function consultarParadise(env, reference) {
   }
 }
 
-async function buscarPedido(env, reference) {
-  return env.DB.prepare("SELECT * FROM pedidos_pix WHERE reference = ?").bind(reference).first();
+function tabelaPedidos(tabela) {
+  if (tabela !== "pedidos_pix" && tabela !== "pedidos_upsell") throw new Error("Tabela de pedidos inválida.");
+  return tabela;
+}
+
+async function buscarPedido(env, reference, tabela = "pedidos_pix") {
+  return env.DB.prepare(`SELECT * FROM ${tabelaPedidos(tabela)} WHERE reference = ?`).bind(reference).first();
 }
 
 async function atualizarStatusPedido(env, reference, status) {
@@ -205,32 +214,33 @@ export function agoraBrasiliaISO(data = new Date()) {
   return new Date(data.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 19) + "-03:00";
 }
 
-export async function enviarPedidoRastro(env, reference) {
+export async function enviarPedidoRastro(env, reference, tabela = "pedidos_pix") {
+  tabelaPedidos(tabela);
   let reservado = false;
   try {
-    const linha = await buscarPedido(env, reference);
+    const linha = await buscarPedido(env, reference, tabela);
     if (!linha) return { status: "sem_pedido" };
     if (linha.rastro_status === "enviado" || linha.rastro_status === "enviando") {
-      return { status: linha.rastro_status };
+      return { status: linha.rastro_status, ...(linha.rastro_tracking_code ? { trackingCode: linha.rastro_tracking_code } : {}) };
     }
     if (!env.RASTROCODE_API_KEY) {
       await env.DB.prepare(
-        "UPDATE pedidos_pix SET rastro_status = 'erro', rastro_erro = ?, atualizado_em = ? WHERE reference = ? AND rastro_status IN ('pendente', 'erro')"
+        `UPDATE ${tabela} SET rastro_status = 'erro', rastro_erro = ?, atualizado_em = ? WHERE reference = ? AND rastro_status IN ('pendente', 'erro')`
       ).bind("Chave da RastroCode não configurada.", new Date().toISOString(), reference).run();
-      return { status: (await buscarPedido(env, reference))?.rastro_status || "erro" };
+      return { status: (await buscarPedido(env, reference, tabela))?.rastro_status || "erro" };
     }
     // Apenas uma requisição pode reservar o envio de um pedido por vez.
     const reserva = await env.DB.prepare(
-      "UPDATE pedidos_pix SET rastro_status = 'enviando', atualizado_em = ? WHERE reference = ? AND rastro_status IN ('pendente', 'erro')"
+      `UPDATE ${tabela} SET rastro_status = 'enviando', atualizado_em = ? WHERE reference = ? AND rastro_status IN ('pendente', 'erro')`
     ).bind(new Date().toISOString(), reference).run();
     if (!reserva.meta?.changes) {
-      return { status: (await buscarPedido(env, reference))?.rastro_status || "sem_pedido" };
+      return { status: (await buscarPedido(env, reference, tabela))?.rastro_status || "sem_pedido" };
     }
     reservado = true;
     const pedido = {
       ...JSON.parse(linha.payload_rastro),
       transaction_id: reference,
-      paid_at: agoraBrasiliaISO()
+      paid_at: tabela === "pedidos_upsell" ? linha.pago_em || agoraBrasiliaISO() : agoraBrasiliaISO()
     };
     let httpStatus = null;
     let texto = null;
@@ -261,19 +271,115 @@ export async function enviarPedidoRastro(env, reference) {
     }
     const status = erro ? "erro" : "enviado";
     await env.DB.prepare(
-      "UPDATE pedidos_pix SET rastro_status = ?, rastro_http_status = ?, rastro_order_id = ?, rastro_tracking_code = ?, rastro_resposta = ?, rastro_erro = ?, rastro_tentativas = rastro_tentativas + 1, atualizado_em = ? WHERE reference = ? AND rastro_status = 'enviando'"
+      `UPDATE ${tabela} SET rastro_status = ?, rastro_http_status = ?, rastro_order_id = ?, rastro_tracking_code = ?, rastro_resposta = ?, rastro_erro = ?, rastro_tentativas = rastro_tentativas + 1, atualizado_em = ? WHERE reference = ? AND rastro_status = 'enviando'`
     ).bind(status, httpStatus, orderId, trackingCode, texto, erro, new Date().toISOString(), reference).run();
     return { status, ...(trackingCode ? { trackingCode } : {}) };
   } catch {
     if (reservado) {
       try {
         await env.DB.prepare(
-          "UPDATE pedidos_pix SET rastro_status = 'erro', rastro_http_status = NULL, rastro_resposta = NULL, rastro_erro = ?, rastro_tentativas = rastro_tentativas + 1, atualizado_em = ? WHERE reference = ? AND rastro_status = 'enviando'"
+          `UPDATE ${tabela} SET rastro_status = 'erro', rastro_http_status = NULL, rastro_resposta = NULL, rastro_erro = ?, rastro_tentativas = rastro_tentativas + 1, atualizado_em = ? WHERE reference = ? AND rastro_status = 'enviando'`
         ).bind("Não foi possível enviar o pedido.", new Date().toISOString(), reference).run();
       } catch { /* O polling continua mesmo se o banco também estiver indisponível. */ }
     }
     console.log("Não foi possível concluir o envio do pedido para entrega.");
     return { status: "erro" };
+  }
+}
+
+async function criarPixUpsell(request, env) {
+  if (request.method !== "POST") return json(405, { erro: "Método não permitido." }, { Allow: "POST" });
+  if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    return json(415, { erro: "Envie JSON." });
+  }
+  let body;
+  try { body = await request.json(); } catch { return json(400, { erro: "JSON inválido." }); }
+  if (!body || typeof body !== "object" || Array.isArray(body) || !referenciaPixValida(body.pedido)) {
+    return json(422, { erro: "Referência do pedido inválida." });
+  }
+  const produto = produtoUpsell(body.produto);
+  if (!produto) return json(422, { erro: "Produto da oferta inválido." });
+
+  try {
+    let original = await buscarPedido(env, body.pedido);
+    if (!original) return json(404, { erro: "Pedido não encontrado." });
+    if (original.status_pix !== "approved") {
+      const consulta = await consultarParadise(env, body.pedido);
+      if (!consulta.body.ok) return json(consulta.status, consulta.body);
+      original = await atualizarStatusPedido(env, body.pedido, consulta.body.status);
+    }
+    if (original.status_pix !== "approved") return json(409, { erro: "O pagamento do pedido original ainda não foi confirmado. Tente novamente em instantes." });
+
+    // Também verifica a disponibilidade da tabela antes de criar uma cobrança.
+    const pago = await env.DB.prepare(
+      "SELECT reference FROM pedidos_upsell WHERE pedido_origem = ? AND produto = ? AND status_pix = 'approved' LIMIT 1"
+    ).bind(body.pedido, produto.id).first();
+    if (pago) return json(409, { erro: "Este produto da oferta já foi pago.", reference: pago.reference, produto: produto.id });
+    const snapshot = JSON.parse(original.payload_rastro);
+    if (!snapshot?.customer?.name || !snapshot.customer.email || !snapshot.customer.document ||
+        !snapshot.customer.phone || !snapshot.address?.street || !snapshot.address.zipcode) {
+      return json(409, { erro: "Não foi possível recuperar os dados de entrega do pedido." });
+    }
+    const reference = `up-${produto.id}-${Date.now()}-${crypto.randomUUID()}`;
+    const entrega = {
+      customer: snapshot.customer,
+      address: snapshot.address,
+      products: [{ name: `${produto.nome} (Upsell)`, quantity: 1, price: produto.preco / 100 }],
+      total: produto.preco / 100
+    };
+    const resultado = await enviarPixParadise({
+      amount: produto.preco,
+      currency: "BRL",
+      payment_method: "pix",
+      description: `${produto.nome} (Upsell) - Oferta exclusiva 50% OFF, somente Pix`,
+      reference,
+      productHash: "prod_ee431a1401c35dcf",
+      customer: entrega.customer,
+      address: entrega.address
+    }, env, { aceitaImagem: true });
+    if (!resultado.body.ok) return json(resultado.status, resultado.body);
+    const agora = new Date();
+    await env.DB.prepare(
+      "INSERT INTO pedidos_upsell (reference, pedido_origem, produto, nome_produto, criado_em, atualizado_em, paradise_transaction_id, status_pix, payload_rastro, cliente_nome, cliente_email, total) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(reference, body.pedido, produto.id, produto.nome, agora.toISOString(), agora.toISOString(),
+      resultado.body.transactionId ?? null, "pending", JSON.stringify(entrega),
+      entrega.customer.name, entrega.customer.email, produto.preco).run();
+    return json(200, {
+      ok: true, reference, pedido: body.pedido, produto: produto.id, nome: produto.nome,
+      amount: produto.preco, qrCode: resultado.body.qrCode, qrCodeBase64: resultado.body.qrCodeBase64,
+      expiraEm: new Date(agora.getTime() + PRAZO_PIX_UPSELL_MS).toISOString()
+    }, { Date: agora.toUTCString() });
+  } catch {
+    return json(503, { erro: "Não foi possível preparar o Pix da oferta. Tente novamente em instantes." });
+  }
+}
+
+async function consultarUpsell(request, env, url) {
+  if (request.method !== "GET") return json(405, { erro: "Método não permitido." }, { Allow: "GET" });
+  const reference = url.searchParams.get("reference") || "";
+  if (!referenciaPixValida(reference)) return json(422, { erro: "Referência do Pix inválida." });
+  try {
+    let linha = await buscarPedido(env, reference, "pedidos_upsell");
+    if (!linha) return json(404, { erro: "Pedido da oferta não encontrado." });
+    if (linha.status_pix !== "approved") {
+      const consulta = await consultarParadise(env, reference);
+      if (!consulta.body.ok) return json(502, { ok: false, erro: "Não foi possível consultar o status do Pix. Tente novamente." });
+      // Uma consulta pendente mais lenta não pode desfazer uma aprovação concorrente.
+      await env.DB.prepare(
+        "UPDATE pedidos_upsell SET status_pix = ?, pago_em = CASE WHEN ? = 'approved' THEN COALESCE(pago_em, ?) ELSE pago_em END, atualizado_em = ? WHERE reference = ? AND status_pix <> 'approved'"
+      ).bind(consulta.body.status, consulta.body.status, agoraBrasiliaISO(), new Date().toISOString(), reference).run();
+      linha = await buscarPedido(env, reference, "pedidos_upsell");
+    }
+    const approved = linha.status_pix === "approved";
+    const entrega = approved ? await enviarPedidoRastro(env, reference, "pedidos_upsell") : null;
+    // pedido é sempre a referência original; entrega guarda o resultado da RastroCode.
+    return json(200, {
+      ok: true, reference, status: linha.status_pix, approved,
+      produto: linha.produto, nome: linha.nome_produto, pedido: linha.pedido_origem,
+      ...(entrega ? { entrega } : {})
+    }, { Date: new Date().toUTCString() });
+  } catch {
+    return json(503, { ok: false, erro: "Não foi possível consultar a compra da oferta. Tente novamente." });
   }
 }
 
