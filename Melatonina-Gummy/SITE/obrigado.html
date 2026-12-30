@@ -55,8 +55,9 @@
     .produto:hover:not(:disabled){border-color:#532bae;background:#faf7ff}
     .produto[aria-pressed="true"]{border:2px solid #532bae;padding:17px 15px;background:#faf7ff}
     .produto:disabled{cursor:default}
-    .produto:disabled:not(.pago){background:#ede7f5;color:#615975}
-    .produto:disabled:not(.pago) img{opacity:.55}
+    .produto:disabled:not(.pago):not(.gerando){background:#ede7f5;color:#615975}
+    .produto:disabled:not(.pago):not(.gerando) img{opacity:.55}
+    .produto.gerando{cursor:wait}
     .produto.pago{border-color:#26704b;background:#f0f8f2}
     .produto img{width:88px;height:112px;object-fit:contain;mix-blend-mode:multiply}
     .produto-info{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
@@ -65,8 +66,14 @@
     .precos del{color:#615975;font-size:.85rem}
     .precos strong{font-size:1.45rem;color:#532bae;white-space:nowrap}
     .produto-off{font-size:.75rem;font-weight:750;color:#532bae}
-    .produto-acao{margin-top:10px;font-size:.85rem;font-weight:750;color:#532bae}
-    .pago .produto-acao{color:#246444}
+    .produto-acao{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;margin-top:12px;padding:10px 12px;border-radius:50px;background:#532bae;color:#fff;font-size:.85rem;font-weight:750;line-height:1.3;text-align:center;box-shadow:0 4px 12px rgba(83,43,174,.18);transition:background-color .2s,box-shadow .2s,transform .15s}
+    .produto:hover:not(:disabled) .produto-acao{background:#41208e;box-shadow:0 6px 16px rgba(83,43,174,.24)}
+    .produto:active:not(:disabled) .produto-acao{transform:scale(.98)}
+    .produto:disabled:not(.pago):not(.gerando) .produto-acao{background:#ded5ef;color:#615975;box-shadow:none}
+    .pago .produto-acao{background:#26704b;color:#fff;box-shadow:none}
+    .pago .produto-acao::before{content:"✓";flex-shrink:0}
+    .gerando .produto-acao::before{content:"";width:14px;height:14px;flex-shrink:0;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:produto-girando .75s linear infinite}
+    @keyframes produto-girando{to{transform:rotate(360deg)}}
     .mensagem{max-width:none;margin:18px 0 0;font-size:.95rem;color:#532bae}
     .pix{margin-top:24px;padding:24px 20px;background:#fffdfd;border:1px solid #d3c7e8;border-radius:16px;scroll-margin-top:24px}
     .pix h3{margin:0;font-size:1.3rem;line-height:1.3;overflow-wrap:anywhere}
@@ -86,8 +93,8 @@
     .pix .instrucao{font-size:.85rem}
     .pix-expirado{color:#615975}
     @media(max-width:400px){body{padding-inline:18px}.marca{gap:12px}.marca span{padding-left:12px}.produto{gap:10px;padding-inline:12px}.produto[aria-pressed="true"]{padding-inline:11px}.pix{padding:20px 16px}}
-    @media(min-width:680px){.produtos{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.produto{display:flex;flex-direction:column;align-items:stretch;padding:24px}.produto[aria-pressed="true"]{padding:23px}.produto img{width:100%;height:150px}.produto-info{flex:1}.produto-acao{margin-top:auto;padding-top:16px}.pix-conteudo{grid-template-columns:208px 1fr;gap:28px}.pix{padding:28px}}
-    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}.produto{transition:none}}
+    @media(min-width:680px){.produtos{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.produto{display:flex;flex-direction:column;align-items:stretch;padding:24px}.produto[aria-pressed="true"]{padding:23px}.produto img{width:100%;height:150px}.produto-info{flex:1}.produto-off{margin-bottom:16px}.produto-acao{margin-top:auto}.pix-conteudo{grid-template-columns:208px 1fr;gap:28px}.pix{padding:28px}}
+    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}.produto,.produto-acao{transition:none}.produto:active:not(:disabled) .produto-acao{transform:none}.gerando .produto-acao::before{animation:none}}
     @media(min-width:768px){body{padding:36px 48px}main{padding-block:64px 80px}.confirmado{width:88px;height:88px}}
     @media(prefers-reduced-motion:reduce){.voltar{transition:none}}
   </style>
@@ -247,6 +254,7 @@
           const aberto = estado.cobrancas[id] && restantePix(estado.cobrancas[id]) > 0;
           card.disabled = gerando || pago || !ofertaAtiva();
           card.classList.toggle("pago", pago);
+          card.classList.toggle("gerando", gerando && estado.atual === id && !pago);
           card.setAttribute("aria-pressed", String(estado.atual === id));
           card.querySelector(".produto-acao").textContent = pago ? "Compra confirmada" :
             gerando && estado.atual === id ? "Gerando Pix…" : !ofertaAtiva() ? "Oferta encerrada" : aberto ? "Ver meu Pix" : "Gerar Pix";
